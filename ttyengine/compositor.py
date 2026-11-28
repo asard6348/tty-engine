@@ -766,39 +766,45 @@ class Compositor:
         for t in sorted(tfs, key=lambda t: t.z):
             if not t.projected or not t.show:
                 continue
-            p = t._p
             held = t._sprite
-            if t._turns:
-                self.turned(sc, t, cam, buf, shaded)
-                continue
-            if held is not None:
-                for offset, plane in t.planes():
-                    origin = list(p)
-                    origin[0] += t.vx
-                    origin[1] += t.vy
-                    for k, value in enumerate(offset):
-                        origin[k] += value
-                    if shaded:
-                        plane = self.shade(sc, t, plane, origin)
-                    buf.plane(origin, plane)
-                continue
-            text = t._shown()
-            if not text:
-                continue
-            plane = {}
-            for r, row in enumerate(_cells.parse(text)):
-                for c, cell in enumerate(row):
-                    if t.renderspaces or not _cells.blank(cell):
-                        plane[c, r] = cell
-            origin = list(p)
-            origin[0] += t.vx
-            origin[1] += t.vy
-            buf.plane(origin, plane)
+            buf.open(dict(zip(held.axes, held.steps)) if held is not None else None)
+            self.drawn(sc, t, cam, buf, shaded)
+            buf.close()
         found = buf.text(_fog.fader(sc) if cam.fog else None)
         if not found:
             return []
         grid = self.parse(sc, found, False)
         return [(view[0], view[1], grid)]
+
+    def drawn(self, sc, t, cam, buf, shaded):
+        p = t._p
+        held = t._sprite
+        if t._turns:
+            self.turned(sc, t, cam, buf, shaded)
+            return
+        if held is not None:
+            for offset, plane in t.planes():
+                origin = list(p)
+                origin[0] += t.vx
+                origin[1] += t.vy
+                for k, value in enumerate(offset):
+                    origin[k] += value
+                if shaded:
+                    plane = self.shade(sc, t, plane, origin)
+                buf.plane(origin, plane, offset)
+            return
+        text = t._shown()
+        if not text:
+            return
+        plane = {}
+        for r, row in enumerate(_cells.parse(text)):
+            for c, cell in enumerate(row):
+                if t.renderspaces or not _cells.blank(cell):
+                    plane[c, r] = cell
+        origin = list(p)
+        origin[0] += t.vx
+        origin[1] += t.vy
+        buf.plane(origin, plane)
 
     def turned(self, sc, t, cam, buf, shaded):
         p = t._p
@@ -811,7 +817,7 @@ class Compositor:
             if shaded:
                 plane = self.shade(sc, t, plane, origin)
             base, dcv, drv = cam.rig(origin, spun, pivot)
-            buf.splat(plane, base, dcv, drv)
+            buf.splat(plane, base, dcv, drv, offset)
 
     @staticmethod
     def shade(sc, t, plane, origin):

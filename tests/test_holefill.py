@@ -1,0 +1,233 @@
+import os
+import unittest
+
+os.environ.setdefault("COLUMNS", "100")
+os.environ.setdefault("LINES", "40")
+
+from test_projection import make_scene, shown
+from types import SimpleNamespace
+
+from ttyengine import projection
+from ttyengine.ascii_styler import Shapes, Styler
+
+
+VIEW = (0, 0, 20, 20)
+
+
+def gaps(found):
+    out = set()
+    for r, c in found:
+        if (r, c + 2) in found and (r, c + 1) not in found:
+            out.add((r, c + 1))
+        if (r + 2, c) in found and (r + 1, c) not in found:
+            out.add((r + 1, c))
+    return out
+
+
+def enclosed(found):
+    return {(r, c) for r, c in gaps(found)
+            if all(n in found for n in ((r, c - 1), (r, c + 1), (r - 1, c), (r + 1, c)))}
+
+
+def build(sprite):
+    sc = make_scene()
+    sc.perspective = 50
+    obj = sc.obj().create(None, 0, 0, sprite=sprite)
+    return sc, obj
+
+
+class RenderedHoleTests(unittest.TestCase):
+    def test_unit_layers_swung_into_the_width_leave_no_gap(self):
+        sc, _ = build(Styler.sprite(['a', 'b', 'c'], step=1))
+        sc.perspective = 0
+        sc.camyrotation = 90
+        found = shown(sc)
+        self.assertEqual(found, {(11, 31): 'a', (11, 32): 'b', (11, 33): 'b', (11, 34): 'c', (11, 35): 'c'})
+
+    def test_spaced_layers_stay_separate(self):
+        sc, _ = build(Styler.sprite(['a', 'b', 'c'], step=2))
+        sc.perspective = 0
+        sc.camyrotation = 90
+        self.assertEqual(shown(sc), {(11, 31): 'a', (11, 35): 'b', (11, 39): 'c'})
+
+    def test_unit_layers_swung_into_the_height_stay_as_they_were(self):
+        sc, _ = build(Styler.sprite(['a', 'b', 'c'], step=1))
+        sc.perspective = 0
+        sc.camxrotation = 90
+        self.assertEqual(shown(sc), {(11, 31): 'a', (12, 31): 'b', (13, 31): 'c'})
+
+    def test_flat_plane_has_no_holes_under_the_camera(self):
+        plane = Shapes.block((12, 0.9, 8), char='#', filled=True)
+        for turns in ((0, 70, 50), (0, 70, 0), (20, 55, 30), (40, 0, 50), (10, 85, 10)):
+            sc, obj = build(plane)
+            sc.camxrotation, sc.camyrotation, sc.camzrotation = turns
+            sc.follow(obj)
+            found = shown(sc)
+            self.assertTrue(found)
+            self.assertEqual(enclosed(found), set(), turns)
+            self.assertLessEqual(len(gaps(found)), 2, turns)
+
+    def test_turned_object_has_no_holes(self):
+        plane = Shapes.block((12, 0.9, 8), char='#', filled=True)
+        for turns in ((0, 70, 50), (40, 0, 50), (20, 55, 30)):
+            sc, obj = build(plane)
+            t = obj.transform
+            t.xrotation, t.yrotation, t.zrotation = turns
+            sc.follow(obj)
+            found = shown(sc)
+            self.assertTrue(found)
+            self.assertEqual(enclosed(found), set(), turns)
+            self.assertLessEqual(len(gaps(found)), 4, turns)
+
+    def test_solid_shapes_have_no_enclosed_holes(self):
+        shapes = (Shapes.block((8, 8, 8), char='#', filled=True),
+                  Shapes.circle(5, 'o', True, dims=3),
+                  Shapes.triangle(8, (8, 8), filled=True))
+        for shape in shapes:
+            for turns in ((0, 70, 25), (20, 15, 50), (40, 45, 0), (10, 80, 80)):
+                sc, obj = build(shape)
+                sc.camxrotation, sc.camyrotation, sc.camzrotation = turns
+                sc.follow(obj)
+                found = shown(sc)
+                self.assertEqual(enclosed(found), set(), turns)
+
+    def test_hollow_shells_have_no_enclosed_holes(self):
+        shells = (Shapes.ellipse((6, 6, 6)), Shapes.circle(9, dims=3), Shapes.block((10, 10, 10), filled=True, surface=True),
+                  Shapes.triangle(10, (10, 10), filled=True, surface=True))
+        for shell in shells:
+            for turns in ((0, 0, 0), (20, 35, 0), (35, 60, 15), (10, 80, 40), (50, 20, 70), (25, 45, 45)):
+                sc, obj = build(shell)
+                sc.camxrotation, sc.camyrotation, sc.camzrotation = turns
+                sc.follow(obj)
+                self.assertEqual(enclosed(shown(sc)), set(), turns)
+
+    def test_turned_shells_have_no_enclosed_holes(self):
+        for turns in ((20, 35, 0), (10, 80, 40), (50, 20, 70)):
+            sc, obj = build(Shapes.ellipse((6, 6, 6)))
+            t = obj.transform
+            t.xrotation, t.yrotation, t.zrotation = turns
+            sc.follow(obj)
+            self.assertEqual(enclosed(shown(sc)), set(), turns)
+
+    def test_text_objects_are_filled_too(self):
+        sc = make_scene()
+        sc.perspective = 50
+        sc.obj().create('\n'.join(['#' * 30] * 6), 0, 0)
+        sc.camyrotation = 70
+        sc.camzrotation = 40
+        found = shown(sc)
+        self.assertEqual(enclosed(found), set())
+
+    def test_wireframe_edges_stay_sparse(self):
+        sc, obj = build(Shapes.block((10, 10, 10), char='#'))
+        sc.camyrotation, sc.camxrotation = 33, 21
+        sc.follow(obj)
+        found = shown(sc)
+        solid_sc, solid = build(Shapes.block((10, 10, 10), char='#', filled=True))
+        solid_sc.camyrotation, solid_sc.camxrotation = 33, 21
+        solid_sc.follow(solid)
+        self.assertLess(len(found), len(shown(solid_sc)) // 2)
+
+
+class BufferTests(unittest.TestCase):
+    def test_bridges_fill_one_cell_gaps_between_neighbouring_layers(self):
+        near = ((1, 1.0),)
+        lat = {(0,): {(0, 0): (3.5, 3.5, 1.0, 'a', 0.0)}, (1,): {(0, 0): (3.5, 5.5, 2.0, 'b', 0.0)}}
+        cells = {}
+        projection._bridges(lat, cells, 2, near, VIEW)
+        self.assertEqual(cells, {(3, 4): (2.0, 'b', 0.0)})
+        cells = {(3, 4): (1.0, 'x', 0.0)}
+        projection._bridges(lat, cells, 2, near, VIEW)
+        self.assertEqual(cells, {(3, 4): (2.0, 'b', 0.0)})
+        cells = {(3, 4): (5.0, 'x', 0.0)}
+        projection._bridges(lat, cells, 2, near, VIEW)
+        self.assertEqual(cells, {(3, 4): (5.0, 'x', 0.0)})
+
+    def test_bridges_ignore_gaps_that_are_not_single_cells(self):
+        near = ((1, 1.0),)
+        cases = (
+            ({(0, 0): (3.5, 3.5, 1.0, 'a', 0.0)}, {(0, 0): (3.5, 8.5, 2.0, 'b', 0.0)}),
+            ({(0, 0): (3.5, 3.5, 1.0, 'a', 0.0)}, {(0, 0): (3.5, 4.5, 2.0, 'b', 0.0)}),
+            ({(0, 0): (3.5, 3.5, 1.0, 'a', 0.0)}, {(1, 0): (3.5, 5.5, 2.0, 'b', 0.0)}),
+        )
+        for first, second in cases:
+            cells = {}
+            projection._bridges({(0,): first, (1,): second}, cells, 2, near, VIEW)
+            self.assertEqual(cells, {})
+        cells = {}
+        projection._bridges({(): {(0, 0): (3.5, 3.5, 1.0, 'a', 0.0)}}, cells, 2, (), VIEW)
+        self.assertEqual(cells, {})
+
+    def test_bridges_follow_layers_only_when_they_are_close(self):
+        lat = {(0,): {(0, 0): (3.5, 3.5, 1.0, 'a', 0.0)}, (1,): {(0, 0): (3.5, 5.5, 2.0, 'b', 0.0)}}
+        cells = {}
+        projection._bridges(lat, cells, 2, ((2, 1.0),), VIEW)
+        self.assertEqual(len(cells), 1)
+        cells = {}
+        projection._bridges(lat, cells, 2, ((2, 2.0),), VIEW)
+        self.assertEqual(cells, {})
+
+    def test_bridges_stay_inside_the_view(self):
+        lat = {(0,): {(0, 0): (3.5, -0.5, 1.0, 'a', 0.0)}, (1,): {(0, 0): (3.5, 1.5, 2.0, 'b', 0.0)}}
+        cells = {}
+        projection._bridges(lat, cells, 2, ((1, 1.0),), VIEW)
+        self.assertEqual(cells, {(3, 0): (2.0, 'b', 0.0)})
+        cells = {}
+        projection._bridges(lat, cells, 2, ((1, 1.0),), (1, 0, 20, 20))
+        self.assertEqual(cells, {})
+        lat = {(0,): {(0, 0): (19.5, 3.5, 1.0, 'a', 0.0)}, (1,): {(0, 0): (21.5, 3.5, 2.0, 'b', 0.0)}}
+        cells = {}
+        projection._bridges(lat, cells, 2, ((1, 1.0),), VIEW)
+        self.assertEqual(cells, {})
+
+    def test_holes_need_all_four_neighbours(self):
+        cells = {(0, 1): (1, 'u', 0), (2, 1): (3, 'd', 0), (1, 0): (2, 'l', 0), (1, 2): (1, 'r', 0)}
+        self.assertEqual(projection._holes(set(cells), cells), [((1, 1), (3, 'd', 0))])
+        cells.pop((1, 2))
+        self.assertEqual(projection._holes(set(cells), cells), [])
+        self.assertEqual(projection._holes({(0, 0)}, {(0, 0): (1, 'a', 0)}), [])
+
+    def test_closing_fills_holes_only_between_layers(self):
+        ring = {(0, 1): (1, 'u', 0), (2, 1): (1, 'd', 0), (1, 0): (1, 'l', 0), (1, 2): (1, 'r', 0)}
+        for layers, filled in (({(0,): {}, (1,): {}}, True), ({(0,): {}}, False)):
+            buf = projection.depthbuffer(SimpleNamespace(view=(0, 0, 10, 10)))
+            buf.cells.update(ring)
+            buf.open({2: 1.0})
+            buf.lat.update(layers)
+            buf.own.update(ring)
+            buf.close()
+            self.assertEqual((1, 1) in buf.cells, filled)
+
+    def test_filling_never_covers_a_nearer_cell(self):
+        ring = {(0, 1): (1, 'u', 0), (2, 1): (1, 'd', 0), (1, 0): (1, 'l', 0), (1, 2): (1, 'r', 0)}
+        buf = projection.depthbuffer(SimpleNamespace(view=(0, 0, 10, 10)))
+        buf.cells.update(ring)
+        buf.cells[(1, 1)] = (9.0, 'near', 0.0)
+        buf.open({2: 1.0})
+        buf.lat.update({(0,): {}, (1,): {}})
+        buf.own.update(ring)
+        buf.close()
+        self.assertEqual(buf.cells[(1, 1)], (9.0, 'near', 0.0))
+
+    def test_other_objects_do_not_count_as_neighbours(self):
+        ring = {(0, 1): (1, 'u', 0), (2, 1): (1, 'd', 0), (1, 0): (1, 'l', 0), (1, 2): (1, 'r', 0)}
+        buf = projection.depthbuffer(SimpleNamespace(view=(0, 0, 10, 10)))
+        buf.cells.update(ring)
+        buf.open({2: 1.0})
+        buf.lat.update({(0,): {}, (1,): {}})
+        buf.own.update([(0, 1), (2, 1), (1, 0)])
+        buf.close()
+        self.assertNotIn((1, 1), buf.cells)
+
+    def test_blank_cells_of_a_sprite_are_never_filled(self):
+        rows = ['# # # #', ' # # # ', '# # # #', ' # # # ']
+        sc = make_scene()
+        sc.perspective = 50
+        sc.obj().create('\n'.join(rows), 0, 0)
+        sc.camyrotation = 20
+        found = shown(sc)
+        self.assertTrue(any((r, c + 1) not in found for r, c in found if (r, c + 2) in found))
+
+
+if __name__ == '__main__':
+    unittest.main()

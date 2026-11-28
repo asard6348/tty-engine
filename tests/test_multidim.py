@@ -197,7 +197,7 @@ class ShapeTests(unittest.TestCase):
         edges = Shapes.circle(3, 'o', False, dims=3)
         self.assertEqual(solid.size, (13, 7, 7))
         self.assertLess(set(shell.cells), set(solid.cells))
-        self.assertLess(set(edges.cells), set(shell.cells))
+        self.assertEqual(set(edges.cells), set(shell.cells))
         self.assertNotIn((6, 3, 3), shell.cells)
         self.assertIn((6, 3, 3), solid.cells)
         for c, r, z in solid.cells:
@@ -223,10 +223,23 @@ class ShapeTests(unittest.TestCase):
         full = Shapes.block((4, 4, 4), char='#', filled=True, surface=True, thickness=2, aspect=1.0)
         self.assertEqual(len(full), 64)
 
-    def test_round_wireframes_are_great_circles(self):
+    def test_ellipsoid_is_a_real_surface(self):
         sphere = Shapes.ellipse((6, 6, 6), char='o', aspect=1.0)
-        self.assertTrue(all(6 in cell for cell in sphere.cells))
+        shell = Shapes.ellipse((6, 6, 6), char='o', filled=True, surface=True, aspect=1.0)
+        solid = Shapes.ellipse((6, 6, 6), char='o', filled=True, aspect=1.0)
+        self.assertEqual(sphere.cells, shell.cells)
+        self.assertLess(set(sphere.cells), set(solid.cells))
+        self.assertNotIn((6, 6, 6), sphere.cells)
         self.assertIn((12, 6, 6), sphere.cells)
+        for axis in range(3):
+            lines = {tuple(v for k, v in enumerate(cell) if k != axis) for cell in sphere.cells}
+            self.assertGreater(len(lines), 100)
+        off_planes = [cell for cell in sphere.cells if 6 not in cell]
+        self.assertGreater(len(off_planes), len(sphere) // 2)
+        thick = Shapes.ellipse((6, 6, 6), char='o', thickness=2, aspect=1.0)
+        self.assertGreater(len(thick), len(sphere))
+
+    def test_diamond_wireframe_is_made_of_edges(self):
         octa = Shapes.diamond(3, dims=3, aspect=1.0)
         self.assertTrue(all(3 in cell for cell in octa.cells))
         self.assertIn((6, 3, 3), octa.cells)
@@ -316,6 +329,16 @@ class ShapeTests(unittest.TestCase):
         self.assertEqual(Shapes.line(3, '-', axis='x'), Shapes.line(3, '-'))
         self.assertEqual(Shapes.line(3, '-', axis='y'), Shapes.line(3, '-', vertical=True))
         self.assertEqual(Shapes.line(2, axis='w').axes, (3,))
+
+    def test_every_shape_defaults_to_the_full_block(self):
+        flat = (Shapes.ellipse(3, 2), Shapes.circle(2), Shapes.block(4, 3), Shapes.triangle(3), Shapes.diamond(2),
+                Shapes.line(3), Shapes.line(3, vertical=True))
+        for text in flat:
+            self.assertEqual(set(text) - {' ', '\n'}, {'█'})
+        deep = (Shapes.ellipse((3, 3, 3)), Shapes.circle(2, dims=3), Shapes.block((3, 3, 3)),
+                Shapes.triangle(3, (3, 3)), Shapes.diamond(2, dims=3), Shapes.line(3, axis='z'))
+        for sp in deep:
+            self.assertEqual({cell[0] for cell in sp.cells.values()}, {'█'})
 
     def test_invalid_arguments(self):
         for bad in (lambda: Shapes.ellipse(3), lambda: Shapes.ellipse((3, 4), 4), lambda: Shapes.ellipse((3,)),

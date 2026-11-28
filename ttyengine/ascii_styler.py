@@ -569,6 +569,10 @@ def _near_extremes(counts):
     return edge
 
 
+def _whole(cell, span, widths):
+    return True
+
+
 def _on_planes(radii):
     def edge(cell, span, widths):
         zeros = sum([1 for k in span if cell[k] == radii[k]])
@@ -578,7 +582,7 @@ def _on_planes(radii):
 
 class Shapes:
     @staticmethod
-    def ellipse(rx, ry=None, char='o', filled=False, thickness=1, surface=False, axes=None, step=1, aspect=0.5,
+    def ellipse(rx, ry=None, char='█', filled=False, thickness=1, surface=False, axes=None, step=1, aspect=0.5,
                 uniform=False):
         if _list(rx):
             if ry is not None:
@@ -622,7 +626,7 @@ class Shapes:
         return '\n'.join(rows)
 
     @staticmethod
-    def circle(radius, char='o', filled=False, thickness=1, aspect=0.5, surface=False, dims=2, axes=None, step=1,
+    def circle(radius, char='█', filled=False, thickness=1, aspect=0.5, surface=False, dims=2, axes=None, step=1,
                uniform=False):
         if dims < 2:
             raise ValueError('dims must be at least 2')

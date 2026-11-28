@@ -79,18 +79,114 @@ def _dot(a, b):
     return sum([x * y for x, y in zip(a, b)])
 
 
+REACH = 2
+PASSES = 2
+
+
+def _holes(own, cells):
+    left = min(key[1] for key in own)
+    rows = {}
+    for r, c in own:
+        rows[r] = rows.get(r, 0) | (1 << (c - left))
+    found = []
+    for r, mask in rows.items():
+        up = rows.get(r - 1)
+        down = rows.get(r + 1)
+        if not up or not down:
+            continue
+        gaps = ~mask & (mask << 1) & (mask >> 1) & up & down
+        while gaps:
+            low = gaps & -gaps
+            c = left + low.bit_length() - 1
+            near = max([cells[key] for key in ((r, c - 1), (r, c + 1), (r - 1, c), (r + 1, c))], key=lambda v: v[0])
+            found.append(((r, c), near))
+            gaps ^= low
+    return found
+
+
+def _bridges(lat, cells, reach, spacing, view, own=None):
+    if len(lat) < 2:
+        return
+    x0, y0, x1, y1 = view
+    floor = math.floor
+    get_cell = cells.get
+    for tag, rec in lat.items():
+        for k, (_, step) in enumerate(spacing):
+            if step > 1 + 1e-9:
+                continue
+            other = lat.get(tag[:k] + (tag[k] + 1,) + tag[k + 1:])
+            if other is None:
+                continue
+            get = other.get
+            for key, a in rec.items():
+                b = get(key)
+                if b is None:
+                    continue
+                dr = b[0] - a[0]
+                dc = b[1] - a[1]
+                if -1 <= dr <= 1 and -1 <= dc <= 1:
+                    continue
+                ar = floor(a[0])
+                ac = floor(a[1])
+                gap = max(abs(floor(b[0]) - ar), abs(floor(b[1]) - ac))
+                if gap <= 1 or gap > reach:
+                    continue
+                for n in range(1, gap):
+                    f = n / gap
+                    spot = (floor(a[0] + dr * f), floor(a[1] + dc * f))
+                    if spot[0] < y0 or spot[0] >= y1 or spot[1] < x0 or spot[1] >= x1:
+                        continue
+                    near = a if f < 0.5 else b
+                    held = get_cell(spot)
+                    if held is None or near[2] >= held[0]:
+                        cells[spot] = (near[2], near[3], near[4])
+                        if own is not None:
+                            own.add(spot)
+
+
 class depthbuffer:
-    __slots__ = ('cells', 'cam')
+    __slots__ = ('cells', 'cam', 'lat', 'steps', 'own')
 
     def __init__(self, cam):
         self.cells = {}
         self.cam = cam
+        self.lat = None
+        self.own = None
+        self.steps = ()
 
-    def plane(self, origin, plane):
+    def open(self, steps=None):
+        self.lat = {}
+        self.own = set()
+        self.steps = tuple(sorted(steps.items())) if steps else ()
+
+    def lattice(self, offset):
+        return tuple([int(round((offset[k] if k < len(offset) else 0) / step)) for k, step in self.steps])
+
+    def close(self):
+        lat = self.lat
+        own = self.own
+        self.lat = None
+        self.own = None
+        if not lat or len(lat) < 2:
+            return
+        cells = self.cells
+        _bridges(lat, cells, REACH, self.steps, self.cam.view, own)
+        get = cells.get
+        for _ in range(PASSES):
+            found = _holes(own, cells)
+            if not found:
+                break
+            for key, value in found:
+                held = get(key)
+                if held is None or value[0] >= held[0]:
+                    cells[key] = value
+                own.add(key)
+
+    def plane(self, origin, plane, offset=()):
         cam = self.cam
-        self.splat(plane, cam.base(origin), cam.dc, cam.dr)
+        self.splat(plane, cam.base(origin), cam.dc, cam.dr, offset)
 
-    def splat(self, plane, base, dcv, drv):
+    def splat(self, plane, base, dcv, drv, offset=()):
         cam = self.cam
         f = cam.f
         a = cam.a
@@ -114,9 +210,13 @@ class depthbuffer:
             cr = 2 * _dot(dcv, drv)
         buf = self.cells
         get = buf.get
+        lat = self.lat
+        rec = lat.setdefault(self.lattice(offset), {}) if lat is not None else None
+        own = self.own
         floor = math.floor
         ceil = math.ceil
-        for (c, r), cell in plane.items():
+        for spot, cell in plane.items():
+            c, r = spot
             dist = 0.0
             if measured:
                 dist = math.sqrt(max(0.0, bb + c * bc + r * br + c * c * cc + r * r * rr + c * r * cr))
@@ -132,6 +232,8 @@ class depthbuffer:
                 s = 1.0
             pc = cx + (xb + c * dcx + r * drx) * s / a
             pr = cy - (yb + c * dcy + r * dry) * s
+            if rec is not None:
+                rec[spot] = (pr, pc, z, cell, dist)
             hx = hx0 * s
             hy = hy0 * s
             c0 = ceil(pc - hx - 0.5 - 1e-9)
@@ -176,6 +278,8 @@ class depthbuffer:
                     held = get(key)
                     if held is None or z >= held[0]:
                         buf[key] = (z, cell, dist)
+                    if own is not None:
+                        own.add(key)
                 continue
             for rr_ in range(r0, r1):
                 for cc_ in range(c0, c1):
@@ -183,6 +287,8 @@ class depthbuffer:
                     held = get(key)
                     if held is None or z >= held[0]:
                         buf[key] = (z, cell, dist)
+                    if own is not None:
+                        own.add(key)
 
     def text(self, fade=None):
         x0, y0, x1, y1 = self.cam.view
