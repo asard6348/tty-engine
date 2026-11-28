@@ -29,6 +29,8 @@
 - New per-object rotation on `transform`: `xrotation`, `yrotation`, `zrotation` (the existing `rotation`) and `turns` / `turn('x', 'w', degrees)` for any other plane, also accepted by `create`. Objects turn about their centre in every axis and are drawn, depth-sorted and collided as the rotated cells; `flip` is ignored while an object has a turn. `Styler.rotate(source, xrotation, yrotation, zrotation, turns)` bakes the same rotation into text or a sprite. Turns replicate over the net.
 - New `sprite.centre()` and `transform.centre(local=False)` return the centre in every axis; `scene.follow` aims at the centre of sprite objects, and also follows the extra camera axes once the camera projects (or with `depth=True`).
 - New `scene.renderdistance` (objects farther from the camera point are not drawn) and `scene.fog`, `scene.fogstart`, `scene.fogcolor` (colour and background blend toward the fog colour, default the scene background, between `fogstart` and `fog`). Distance is measured from the camera point in every axis. They are per scene, so share them with `share_var` if needed.
+- Faster start-up: `__version__` is looked up on first access, and `inspect` and `zipfile` are imported only when a callback signature or a figlet font is needed, which cuts about a third off the import time.
+- New opt-in `scene.rotation_quantum` (degrees, default 0 = off and unchanged). When set, spinning physics bodies accumulate their rotation and commit it in multiples of this angle, which skips rotation work on frames that would change less than one step and lets the rotation cache hit more often. The rotation never drifts: it stays within one quantum of the exact value.
 
 ## 0.2.4
 

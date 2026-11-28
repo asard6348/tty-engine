@@ -33,14 +33,16 @@ def _installed_version():
         return None
 
 
-__version__ = _installed_version() or _pyproject_version() or "0+unknown"
-
 __all__ = ["Session", "World", "Simulation", "Task", "start", "net", "pure", "__version__"]
 
 
 import importlib
 
 def __getattr__(name):
+    if name == "__version__":
+        value = _installed_version() or _pyproject_version() or "0+unknown"
+        globals()["__version__"] = value
+        return value
     if name in ("Session", "World", "Simulation", "Task", "start"):
         submod = importlib.import_module(".launcher", __name__)
         return getattr(submod, name)

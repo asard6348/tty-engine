@@ -203,6 +203,17 @@ class WorldParityTests(unittest.TestCase):
                 self.assertEqual(_native.contact_normal(raw(a), raw(b), point, nx, ny, True, True, aspect), expected)
                 self.assertEqual(_native.mtv(list(cells), list(other), aspect), shared._mtv_cells(cells, other, aspect))
 
+    def test_rotation_quantum_matches_pure_python(self):
+        for quantum in (1.0, 3.0):
+            a = build_world(21, 30, self.shapes, True, False)
+            b = build_world(21, 30, self.shapes, False, False)
+            a.rotation_quantum = quantum
+            b.rotation_quantum = quantum
+            for frame in range(60):
+                a.tick(True)
+                b.tick(True)
+                self.assertEqual(snapshot(a), snapshot(b), "diverged at frame %d" % frame)
+
     def test_touch_callbacks_fall_back_and_match(self):
         def make(o, kind, hits):
             def callback(other, cells):

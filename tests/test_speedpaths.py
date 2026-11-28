@@ -80,5 +80,42 @@ class AutoMassTests(unittest.TestCase):
         self.assertEqual(moved[0] - first[0], 10)
 
 
+class RotationQuantumTests(unittest.TestCase):
+    def spin(self, quantum, frames):
+        sc = make_scene()
+        sc.gravity = (0, 0)
+        sc.rotation_quantum = quantum
+        o = sc.obj().create("###", 0, 0, dynamic=True, solid=False)
+        o.physics.avel = 30
+        seen = []
+        for _ in range(frames):
+            sc.tick(True)
+            seen.append(o.transform.rotation)
+        return o, seen
+
+    def test_default_rotates_exactly(self):
+        o, seen = self.spin(0, 20)
+        self.assertAlmostEqual(seen[-1], 200.0, places=6)
+        self.assertEqual(o.scene.rotation_quantum, 0.0)
+
+    def test_quantum_tracks_the_exact_rotation_without_drift(self):
+        for quantum in (1, 4, 7.5, 25):
+            o, seen = self.spin(quantum, 40)
+            for frame, angle in enumerate(seen, start=1):
+                self.assertLess(abs(angle - 10.0 * frame), quantum + 1e-9)
+            self.assertAlmostEqual(o.physics._racc, 10.0 * 40 - seen[-1], places=6)
+
+    def test_quantum_commits_fewer_rotations(self):
+        _, exact = self.spin(0, 40)
+        _, coarse = self.spin(25, 40)
+        self.assertLess(len(set(coarse)), len(set(exact)))
+
+    def test_quantum_rejects_bad_values(self):
+        sc = make_scene()
+        for bad in (-1, "5", None, float("nan"), True):
+            with self.assertRaises(ValueError):
+                sc.rotation_quantum = bad
+
+
 if __name__ == "__main__":
     unittest.main()

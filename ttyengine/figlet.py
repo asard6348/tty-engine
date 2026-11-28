@@ -1,4 +1,4 @@
-import io, os, re, zipfile
+import io, os, re
 
 DEFAULT_FONT = 'standard'
 
@@ -30,6 +30,7 @@ class FontError(FigletError):
 
 
 def _bundled(filename):
+    import zipfile
     try:
         with zipfile.ZipFile(_BUNDLE) as bundle:
             return bundle.read(filename)
@@ -52,6 +53,7 @@ def _locate(font):
 
 
 def _unpack(data):
+    import zipfile
     if data and zipfile.is_zipfile(io.BytesIO(data)):
         with zipfile.ZipFile(io.BytesIO(data)) as inner:
             return inner.read(inner.namelist()[0])
@@ -64,6 +66,7 @@ def _valid(data):
 
 
 def available():
+    import zipfile
     found = set()
     try:
         with zipfile.ZipFile(_BUNDLE) as bundle:

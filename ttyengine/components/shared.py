@@ -1,4 +1,4 @@
-import math, inspect, functools
+import math, functools
 from .. import ansi
 from ..ascii_styler import alphaparse, bgrecomp, fgrecomp
 
@@ -314,10 +314,12 @@ def _argslen(cb):
     try:
         found = _ARGS.get(cb)
     except TypeError:
+        import inspect
         return len(inspect.signature(cb).parameters)
     if found is None:
         if len(_ARGS) >= 256:
             _ARGS.clear()
+        import inspect
         found = _ARGS[cb] = len(inspect.signature(cb).parameters)
     return found
 

@@ -126,6 +126,7 @@ class physics(_change_callback, _lerpable, _keyed):
         self._span_cache = None
         self._good = None
         self._depenskip = 0
+        self._racc = 0.0
         def dirty(attr):
             if self.automass and attr.endswith('text'):
                 self.mass = sum(1 for c in self.t._htext if c not in (' ', '\n'))
@@ -1521,6 +1522,15 @@ class physics(_change_callback, _lerpable, _keyed):
         return 1 if getattr(obj2, 'physics', None) is not obj2p else 2
 
     def _rotate(self, degrees):
+        quantum = self.scene._rotation_quantum
+        if quantum:
+            total = self._racc + degrees
+            steps = int(total / quantum)
+            if steps == 0:
+                self._racc = total
+                return False
+            degrees = steps * quantum
+            self._racc = total - degrees
         pieces = max(1, int(math.ceil(abs(degrees) / self._turn_step())))
         da = degrees / pieces
         check = self.solid and not self.phantom and not self.hitbox

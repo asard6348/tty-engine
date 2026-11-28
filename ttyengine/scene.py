@@ -1,4 +1,3 @@
-import inspect
 import math
 import weakref
 _ARGS = {}
@@ -6,13 +5,16 @@ def _argslen(cb):
     try:
         found = _ARGS.get(cb)
     except TypeError:
+        import inspect
         return len(inspect.signature(cb).parameters)
     if found is None:
+        import inspect
         if len(_ARGS) >= 256:
             _ARGS.clear()
         found = _ARGS[cb] = len(inspect.signature(cb).parameters)
     return found
 def get_components(module):
+    import inspect
     return [
         cls for _, cls in inspect.getmembers(module, inspect.isclass)
         if cls.__module__ == module.__name__ or cls.__module__.startswith(module.__name__ + '.')
@@ -99,7 +101,7 @@ def _expand(kwargs):
 def _comname(c):
     if isinstance(c, str):
         return c
-    return c.__name__ if inspect.isclass(c) else type(c).__name__
+    return c.__name__ if isinstance(c, type) else type(c).__name__
 
 _names = frozenset(_cls.__name__ for _cls in _allcomps)
 
@@ -237,7 +239,7 @@ class obj:
         for c in com:
             if isinstance(c, str):
                 c, _ = _findcomp(c)
-            if inspect.isclass(c):
+            if isinstance(c, type):
                 if not hasattr(self, c.__name__):
                     for rcom in getattr(c, '_required', ()):
                         if not hasattr(self, rcom.__name__):
@@ -267,7 +269,7 @@ class obj:
         if coms is None:
             names = None
         else:
-            if isinstance(coms, str) or inspect.isclass(coms):
+            if isinstance(coms, str) or isinstance(coms, type):
                 coms = [coms]
             names = {_comname(c) for c in coms}
         result = {}
@@ -408,6 +410,7 @@ class Scene:
         self.drag = 1
         self.precision = 0.5
         self.bouncethreshold = 0.25
+        self._rotation_quantum = 0.0
         self.aspect = 0.5
         self.lights = []
         self.ambient = 1.0
@@ -821,6 +824,15 @@ class Scene:
         setattr(self, '_' + name, value)
         if value != old:
             self._fire(self._oncamcb, name, old)
+
+    @property
+    def rotation_quantum(self):
+        return self._rotation_quantum
+    @rotation_quantum.setter
+    def rotation_quantum(self, value):
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value or value < 0:
+            raise ValueError('rotation_quantum must be a number of degrees, 0 or more')
+        self._rotation_quantum = float(value)
 
     @property
     def renderdistance(self):

@@ -422,6 +422,14 @@ floor = scene.obj().create('#' * 40, 0, -10, dynamic=False)   # immovable
 | `drag` | Overrides the scene's drag for this object. |
 | `bouncethreshold` | Impact speed below which a collision does not bounce. Defaults to `scene.bouncethreshold` (`0.25`); set it to `0` to let shallow impacts bounce. When two bodies disagree, the lower value wins. |
 
+**Trading smooth spin for speed.** Every rotation step re-rasterizes the shape, which is most of the cost of a scene full of spinning bodies. `scene.rotation_quantum` (degrees, default `0` = off) makes spinning bodies accumulate their rotation and commit it in multiples of that angle. Frames that would turn less than one step skip the rotation work, and the rotation cache hits more often. The rotation never drifts: it stays within one quantum of the exact value.
+
+```python
+scene.rotation_quantum = 3   # spin in 3-degree steps; 0 restores exact rotation
+```
+
+Pick a value of a few degrees or less, since the terminal grid cannot show finer turns anyway. It only affects bodies that spin through `avel`, and results stay identical with and without the native core.
+
 **Reacting to contact.** Two tools cover the two common cases:
 
 ```python
