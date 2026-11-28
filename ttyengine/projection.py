@@ -79,8 +79,15 @@ def _dot(a, b):
     return sum([x * y for x, y in zip(a, b)])
 
 
-REACH = 2
+REACH = 3
 PASSES = 2
+
+
+def _bits(mask, left):
+    while mask:
+        low = mask & -mask
+        yield left + low.bit_length() - 1
+        mask ^= low
 
 
 def _holes(own, cells):
@@ -88,28 +95,65 @@ def _holes(own, cells):
     rows = {}
     for r, c in own:
         rows[r] = rows.get(r, 0) | (1 << (c - left))
-    found = []
+    spots = set()
     for r, mask in rows.items():
         up = rows.get(r - 1)
         down = rows.get(r + 1)
         if not up or not down:
             continue
-        gaps = ~mask & (mask << 1) & (mask >> 1) & up & down
-        while gaps:
-            low = gaps & -gaps
-            c = left + low.bit_length() - 1
-            near = max([cells[key] for key in ((r, c - 1), (r, c + 1), (r - 1, c), (r + 1, c))], key=lambda v: v[0])
-            found.append(((r, c), near))
-            gaps ^= low
+        empty = ~mask
+        for c in _bits(empty & (mask << 1) & (mask >> 1) & up & down, left):
+            spots.add((r, c))
+        flat = empty & (empty >> 1) & (mask << 1) & (mask >> 2) & up & (up >> 1) & down & (down >> 1)
+        for c in _bits(flat, left):
+            spots.add((r, c))
+            spots.add((r, c + 1))
+        below = rows.get(r + 2)
+        if below:
+            tall = empty & ~down & (mask << 1) & (mask >> 1) & (down << 1) & (down >> 1) & up & below
+            for c in _bits(tall, left):
+                spots.add((r, c))
+                spots.add((r + 1, c))
+    found = []
+    for spot in spots:
+        r, c = spot
+        around = [cells[key] for key in ((r, c - 1), (r, c + 1), (r - 1, c), (r + 1, c)) if key in cells]
+        found.append((spot, max(around, key=lambda v: v[0])))
     return found
+
+
+_AROUND = ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1))
+
+
+def _span(a, b, cells, reach, view, own):
+    dr = b[0] - a[0]
+    dc = b[1] - a[1]
+    if -1 <= dr <= 1 and -1 <= dc <= 1:
+        return
+    floor = math.floor
+    ar = floor(a[0])
+    ac = floor(a[1])
+    gap = max(abs(floor(b[0]) - ar), abs(floor(b[1]) - ac))
+    if gap <= 1 or gap > reach:
+        return
+    x0, y0, x1, y1 = view
+    get_cell = cells.get
+    for n in range(1, gap):
+        f = n / gap
+        spot = (floor(a[0] + dr * f), floor(a[1] + dc * f))
+        if spot[0] < y0 or spot[0] >= y1 or spot[1] < x0 or spot[1] >= x1:
+            continue
+        near = a if f < 0.5 else b
+        held = get_cell(spot)
+        if held is None or near[2] >= held[0]:
+            cells[spot] = (near[2], near[3], near[4])
+            if own is not None:
+                own.add(spot)
 
 
 def _bridges(lat, cells, reach, spacing, view, own=None):
     if len(lat) < 2:
         return
-    x0, y0, x1, y1 = view
-    floor = math.floor
-    get_cell = cells.get
     for tag, rec in lat.items():
         for k, (_, step) in enumerate(spacing):
             if step > 1 + 1e-9:
@@ -120,28 +164,14 @@ def _bridges(lat, cells, reach, spacing, view, own=None):
             get = other.get
             for key, a in rec.items():
                 b = get(key)
-                if b is None:
+                if b is not None:
+                    _span(a, b, cells, reach, view, own)
                     continue
-                dr = b[0] - a[0]
-                dc = b[1] - a[1]
-                if -1 <= dr <= 1 and -1 <= dc <= 1:
-                    continue
-                ar = floor(a[0])
-                ac = floor(a[1])
-                gap = max(abs(floor(b[0]) - ar), abs(floor(b[1]) - ac))
-                if gap <= 1 or gap > reach:
-                    continue
-                for n in range(1, gap):
-                    f = n / gap
-                    spot = (floor(a[0] + dr * f), floor(a[1] + dc * f))
-                    if spot[0] < y0 or spot[0] >= y1 or spot[1] < x0 or spot[1] >= x1:
-                        continue
-                    near = a if f < 0.5 else b
-                    held = get_cell(spot)
-                    if held is None or near[2] >= held[0]:
-                        cells[spot] = (near[2], near[3], near[4])
-                        if own is not None:
-                            own.add(spot)
+                c, r = key
+                for dc, dr in _AROUND:
+                    b = get((c + dc, r + dr))
+                    if b is not None:
+                        _span(a, b, cells, reach, view, own)
 
 
 class depthbuffer:

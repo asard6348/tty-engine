@@ -29,6 +29,22 @@ def enclosed(found):
             if all(n in found for n in ((r, c - 1), (r, c + 1), (r - 1, c), (r + 1, c)))}
 
 
+def sealed(found):
+    rows = [r for r, _ in found]
+    cols = [c for _, c in found]
+    top, bottom, left, right = min(rows) - 1, max(rows) + 1, min(cols) - 1, max(cols) + 1
+    seen = set()
+    stack = [(top, left)]
+    while stack:
+        r, c = stack.pop()
+        if (r, c) in seen or (r, c) in found or not (top <= r <= bottom and left <= c <= right):
+            continue
+        seen.add((r, c))
+        stack.extend(((r + 1, c), (r - 1, c), (r, c + 1), (r, c - 1)))
+    return {(r, c) for r in range(top, bottom + 1) for c in range(left, right + 1)
+            if (r, c) not in found and (r, c) not in seen}
+
+
 def build(sprite):
     sc = make_scene()
     sc.perspective = 50
@@ -109,6 +125,32 @@ class RenderedHoleTests(unittest.TestCase):
             sc.follow(obj)
             self.assertEqual(enclosed(shown(sc)), set(), turns)
 
+    def test_spun_sphere_shell_has_no_sealed_holes(self):
+        shell = Shapes.ellipse((20, 20, 20), filled=True, surface=True, uniform=True)
+        for turns in ((40, 40, 40), (50, 50, 50), (60, 60, 60), (130, 130, 130)):
+            sc, obj = build(shell)
+            sc.perspective = 40
+            t = obj.transform
+            t.xrotation, t.yrotation, t.zrotation = turns
+            sc.follow(obj)
+            self.assertEqual(sealed(shown(sc)), set(), turns)
+
+    def test_sphere_shell_cell_count_stays_steady_while_spinning(self):
+        shell = Shapes.ellipse((20, 20, 20), filled=True, surface=True, uniform=True)
+        sc, obj = build(shell)
+        sc.perspective = 40
+        sc.follow(obj)
+        t = obj.transform
+        counts = []
+        for _ in range(36):
+            t.xrotation += 10
+            t.yrotation += 10
+            t.zrotation += 10
+            found = shown(sc)
+            self.assertEqual(sealed(found), set())
+            counts.append(len(found))
+        self.assertLess(max(counts) - min(counts), 60)
+
     def test_text_objects_are_filled_too(self):
         sc = make_scene()
         sc.perspective = 50
@@ -148,7 +190,8 @@ class BufferTests(unittest.TestCase):
         cases = (
             ({(0, 0): (3.5, 3.5, 1.0, 'a', 0.0)}, {(0, 0): (3.5, 8.5, 2.0, 'b', 0.0)}),
             ({(0, 0): (3.5, 3.5, 1.0, 'a', 0.0)}, {(0, 0): (3.5, 4.5, 2.0, 'b', 0.0)}),
-            ({(0, 0): (3.5, 3.5, 1.0, 'a', 0.0)}, {(1, 0): (3.5, 5.5, 2.0, 'b', 0.0)}),
+            ({(0, 0): (3.5, 3.5, 1.0, 'a', 0.0)}, {(2, 0): (3.5, 5.5, 2.0, 'b', 0.0)}),
+            ({(0, 0): (3.5, 3.5, 1.0, 'a', 0.0)}, {(0, 0): (3.5, 9.5, 2.0, 'b', 0.0)}),
         )
         for first, second in cases:
             cells = {}
@@ -157,6 +200,22 @@ class BufferTests(unittest.TestCase):
         cells = {}
         projection._bridges({(): {(0, 0): (3.5, 3.5, 1.0, 'a', 0.0)}}, cells, 2, (), VIEW)
         self.assertEqual(cells, {})
+
+    def test_bridges_join_cells_that_only_touch_diagonally(self):
+        near = ((1, 1.0),)
+        first = {(0, 0): (3.5, 3.5, 1.0, 'a', 0.0)}
+        for key in ((1, 0), (0, 1), (-1, 0), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1)):
+            cells = {}
+            projection._bridges({(0,): first, (1,): {key: (3.5, 5.5, 2.0, 'b', 0.0)}}, cells, 2, near, VIEW)
+            self.assertEqual(cells, {(3, 4): (2.0, 'b', 0.0)}, key)
+
+    def test_bridges_prefer_the_cell_with_the_same_key(self):
+        near = ((1, 1.0),)
+        lat = {(0,): {(0, 0): (3.5, 3.5, 1.0, 'a', 0.0)},
+               (1,): {(0, 0): (3.5, 5.5, 2.0, 'b', 0.0), (1, 0): (9.5, 9.5, 2.0, 'c', 0.0)}}
+        cells = {}
+        projection._bridges(lat, cells, 2, near, VIEW)
+        self.assertEqual(cells, {(3, 4): (2.0, 'b', 0.0)})
 
     def test_bridges_follow_layers_only_when_they_are_close(self):
         lat = {(0,): {(0, 0): (3.5, 3.5, 1.0, 'a', 0.0)}, (1,): {(0, 0): (3.5, 5.5, 2.0, 'b', 0.0)}}
@@ -186,6 +245,20 @@ class BufferTests(unittest.TestCase):
         cells.pop((1, 2))
         self.assertEqual(projection._holes(set(cells), cells), [])
         self.assertEqual(projection._holes({(0, 0)}, {(0, 0): (1, 'a', 0)}), [])
+
+    def test_holes_fill_slits_two_cells_long(self):
+        flat = {(0, 1): (1, 'u', 0), (0, 2): (2, 'v', 0), (2, 1): (1, 'd', 0), (2, 2): (1, 'e', 0),
+                (1, 0): (1, 'l', 0), (1, 3): (1, 'r', 0)}
+        spots = sorted(spot for spot, _ in projection._holes(set(flat), flat))
+        self.assertEqual(spots, [(1, 1), (1, 2)])
+        tall = {(0, 1): (1, 'u', 0), (3, 1): (1, 'd', 0), (1, 0): (1, 'l', 0), (2, 0): (1, 'm', 0),
+                (1, 2): (1, 'r', 0), (2, 2): (1, 's', 0)}
+        spots = sorted(spot for spot, _ in projection._holes(set(tall), tall))
+        self.assertEqual(spots, [(1, 1), (2, 1)])
+
+    def test_slits_open_on_one_side_stay_open(self):
+        tall = {(0, 1): (1, 'u', 0), (1, 0): (1, 'l', 0), (2, 0): (1, 'm', 0), (1, 2): (1, 'r', 0), (2, 2): (1, 's', 0)}
+        self.assertEqual(projection._holes(set(tall), tall), [])
 
     def test_closing_fills_holes_only_between_layers(self):
         ring = {(0, 1): (1, 'u', 0), (2, 1): (1, 'd', 0), (1, 0): (1, 'l', 0), (1, 2): (1, 'r', 0)}
