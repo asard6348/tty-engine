@@ -591,6 +591,20 @@ scene.follow(hero, offset=(0, 3))     # keep the target slightly off-center
 
 Call `follow()` from `final` so the camera sees the object's position after physics. `scene.camrotation` rotates the view.
 
+`scene.camxrotation`, `scene.camyrotation` and `scene.camrotation` set the view's angles about each axis. To turn the camera about its own axes instead, so that a drag pitches and yaws it whichever way it already faces, add to the rotation with `camrotateby`:
+
+```python
+scene.camrotateby(y=dx, x=dy)               # yaw and pitch about the camera's own axes
+scene.camrotateby(z=roll)                   # roll
+scene.camrotateby(x=10, local=False)        # about the fixed scene x axis instead
+scene.camturnby('x', 'w', 5)                # any plane of the scene's axes
+
+ship.transform.rotateby(x=2)                # objects take the same calls, about their own axes
+ship.transform.turnby('x', 'w', 5, local=False)
+```
+
+Positive angles have the sense of the matching property (`camxrotation += 10` and `camrotateby(x=10)` turn the same way). The result is stored back in the normal angle properties, so `xrotation`, `turns`, `camxrotation` and `camturns` can still be read and set afterwards, and a roll-only call never switches the scene to projected rendering.
+
 </details>
 
 <details>

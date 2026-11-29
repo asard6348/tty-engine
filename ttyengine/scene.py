@@ -28,6 +28,7 @@ def wrap_property(component_attr: str, prop: property) -> property:
 
 from . import ansi
 from . import axes as _ax
+from . import orient as _orient
 from . import sprite as _sprite
 from . import region as _regions
 from . import components as _components
@@ -803,6 +804,30 @@ class Scene:
             return self._camturn.get((i, j), 0.0)
         self._turn((i, j), value, _ax.NAMES[i] + _ax.NAMES[j] + 'rotation')
         return None
+
+    def _camspin(self, steps, local):
+        steps = [step for step in steps if step[2]]
+        if not steps:
+            return
+        n = self._axes.n
+        delta = _orient.build([_orient.plane(*step) for step in steps], n)
+        held = _orient.build(self._planes(), n)
+        z, found = _orient.decompose(_orient.multiply(delta, held) if local else _orient.multiply(held, delta))
+        for key in [k for k in self._camturn if k not in found]:
+            self._turn(key, 0, _orient.label(key))
+        for key, angle in found.items():
+            self._turn(key, angle, _orient.label(key))
+        self.camrotation = z
+
+    def camturnby(self, a, b, angle, local=True):
+        i = _ax.NAMES.index(a) if isinstance(a, str) else a
+        j = _ax.NAMES.index(b) if isinstance(b, str) else b
+        if i == j or not (0 <= i < self._axes.n and 0 <= j < self._axes.n):
+            raise ValueError('a camera rotation needs two different axes of the scene')
+        self._camspin([(i, j, angle)], local)
+
+    def camrotateby(self, x=0, y=0, z=0, local=True):
+        self._camspin([(0, 1, z), (1, 2, x), (2, 0, y)], local)
 
     @property
     def perspective(self):

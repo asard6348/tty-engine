@@ -5,6 +5,7 @@ import threading
 from .. import ansi
 from .. import axes as _ax
 from .. import cells as _cells
+from .. import orient as _orient
 from .. import sprite as _sprite
 from ..ascii_styler import alphamark
 from .shared import _ALPHAS, _BGCODE, _NEIGHBOURS4, _NEIGHBOURS8, _NEIGHBOURS_HALF, _SGR, _argslen, _check_shadow, _contact_normal_cells, _contact_point_cells, _easing, _footprint, _mtv_cells, _styleprop
@@ -303,6 +304,32 @@ class transform(_change_callback, _lerpable, _keyed):
             rad = math.radians(angle)
             found.append((i, j, math.cos(rad), math.sin(rad)))
         return found
+
+    def _spinby(self, steps, local):
+        steps = [step for step in steps if step[2]]
+        if not steps:
+            return
+        n = len(self._p)
+        delta = _orient.build([_orient.plane(*step) for step in steps], n)
+        held = _orient.build(self.spun(), n)
+        z, found = _orient.decompose(_orient.multiply(held, delta) if local else _orient.multiply(delta, held))
+        for key in [k for k in self._turns if k not in found]:
+            self._turn(key, 0, _orient.label(key))
+        for key, angle in found.items():
+            self._turn(key, angle, _orient.label(key))
+        rot = (-z) % 360.0
+        if rot != self._rotation % 360.0:
+            self.rotation = rot
+
+    def turnby(self, a, b, angle, local=True):
+        i = _ax.NAMES.index(a) if isinstance(a, str) else a
+        j = _ax.NAMES.index(b) if isinstance(b, str) else b
+        if i == j or not (0 <= i < len(self._p) and 0 <= j < len(self._p)):
+            raise ValueError('a rotation needs two different axes of the scene')
+        self._spinby([(i, j, -angle if (i, j) == (0, 1) else angle)], local)
+
+    def rotateby(self, x=0, y=0, z=0, local=True):
+        self._spinby([(0, 1, -z), (1, 2, x), (2, 0, y)], local)
 
     def parts(self):
         p = self._p
