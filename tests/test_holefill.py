@@ -492,5 +492,35 @@ class BufferTests(unittest.TestCase):
         self.assertTrue(any((r, c + 1) not in found for r, c in found if (r, c + 2) in found))
 
 
+class OffScreenTests(unittest.TestCase):
+    def test_no_own_cells_means_no_holes(self):
+        self.assertEqual(projection._holes(set(), {}), [])
+
+    def test_layers_entirely_off_screen_render_nothing(self):
+        for x in (10000, -10000):
+            sc = make_scene()
+            sc.perspective = 40
+            sc.obj().create(sprite=Styler.sprite(['ab\ncd'] * 3), x=x, y=10, z=2)
+            self.assertEqual(shown(sc), {})
+
+    def test_closing_a_buffer_with_only_clipped_layers(self):
+        sc = make_scene()
+        sc.perspective = 40
+        cam = projection.camera(sc, (0, 0, 20, 20))
+        buf = projection.depthbuffer(cam)
+        buf.open({0: 1})
+        for z in (0, 1, 2):
+            buf.plane([10000, 5, z], {(0, 0): ('x', '')}, (z,))
+        buf.close()
+        self.assertEqual(buf.cells, {})
+
+    def test_a_visible_neighbour_still_draws(self):
+        sc = make_scene()
+        sc.perspective = 40
+        sc.obj().create(sprite=Styler.sprite(['ab\ncd'] * 3), x=10000, y=10, z=2)
+        sc.obj().create('XY', 10, 10, z=1)
+        self.assertIn('X', shown(sc).values())
+
+
 if __name__ == '__main__':
     unittest.main()

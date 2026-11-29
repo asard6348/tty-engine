@@ -92,6 +92,8 @@ def _bits(mask, left):
 
 
 def _holes(own, cells):
+    if not own:
+        return []
     left = min(key[1] for key in own)
     rows = {}
     for r, c in own:
