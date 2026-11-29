@@ -45,6 +45,23 @@ def sealed(found):
             if (r, c) not in found and (r, c) not in seen}
 
 
+def pieces(found):
+    left = set(found)
+    count = 0
+    while left:
+        count += 1
+        stack = [left.pop()]
+        while stack:
+            r, c = stack.pop()
+            for dr in (-1, 0, 1):
+                for dc in (-1, 0, 1):
+                    near = (r + dr, c + dc)
+                    if near in left:
+                        left.remove(near)
+                        stack.append(near)
+    return count
+
+
 def build(sprite):
     sc = make_scene()
     sc.perspective = 50
@@ -160,6 +177,43 @@ class RenderedHoleTests(unittest.TestCase):
         found = shown(sc)
         self.assertEqual(enclosed(found), set())
 
+    def test_spun_wireframe_cube_stays_in_one_piece(self):
+        wire = Shapes.block((14, 14, 14), filled=False, surface=True, uniform=True)
+        sc, obj = build(wire)
+        sc.perspective = 40
+        sc.follow(obj)
+        t = obj.transform
+        for turn in (31, 32, 34, 38, 45, 60, 100):
+            t.xrotation = t.yrotation = t.zrotation = turn
+            self.assertEqual(pieces(shown(sc)), 1, turn)
+
+    def test_spun_triangle_stays_in_one_piece(self):
+        sc, obj = build(Shapes.triangle(14, (14, 14), uniform=True))
+        sc.perspective = 40
+        sc.follow(obj)
+        t = obj.transform
+        for turn in (16, 17, 19, 20, 22, 23, 50):
+            t.xrotation = t.yrotation = t.zrotation = turn
+            self.assertEqual(pieces(shown(sc)), 1, turn)
+
+    def test_turned_text_row_stays_in_one_piece(self):
+        sc = make_scene()
+        sc.perspective = 40
+        obj = sc.obj().create('#' * 40, 0, 0)
+        sc.follow(obj)
+        t = obj.transform
+        for turn in (1, 2, 3, 4, 5, 9, 10, 11):
+            t.xrotation = t.yrotation = t.zrotation = turn
+            self.assertEqual(pieces(shown(sc)), 1, turn)
+
+    def test_camera_turns_keep_a_text_row_in_one_piece(self):
+        sc = make_scene()
+        sc.perspective = 40
+        sc.obj().create('#' * 40, 0, 0)
+        for x, y, z in ((10, 60, 20), (35, 70, 5), (60, 20, 45), (80, 15, 30)):
+            sc.camxrotation, sc.camyrotation, sc.camzrotation = x, y, z
+            self.assertEqual(pieces(shown(sc)), 1, (x, y, z))
+
     def test_wireframe_edges_stay_sparse(self):
         sc, obj = build(Shapes.block((10, 10, 10), char='#'))
         sc.camyrotation, sc.camxrotation = 33, 21
@@ -200,6 +254,43 @@ class BufferTests(unittest.TestCase):
         cells = {}
         projection._bridges({(): {(0, 0): (3.5, 3.5, 1.0, 'a', 0.0)}}, cells, 2, (), VIEW)
         self.assertEqual(cells, {})
+
+    def test_links_join_neighbours_in_one_plane(self):
+        rec = {(0, 0): (3.5, 3.5, 1.0, 'a', 0.0), (1, 0): (3.5, 5.5, 1.0, 'b', 0.0)}
+        cells = {}
+        projection._links(rec, cells, 2, VIEW)
+        self.assertEqual(cells, {(3, 4): (1.0, 'b', 0.0)})
+
+    def test_links_follow_diagonals(self):
+        for far in ((1, 1), (1, -1)):
+            rec = {(0, 0): (3.5, 3.5, 1.0, 'a', 0.0), far: (3.5 + 2 * far[1], 5.5, 1.0, 'b', 0.0)}
+            cells = {}
+            projection._links(rec, cells, 2, VIEW)
+            self.assertEqual(len(cells), 1, far)
+
+    def test_links_skip_cells_that_are_not_neighbours(self):
+        rec = {(0, 0): (3.5, 3.5, 1.0, 'a', 0.0), (2, 0): (3.5, 5.5, 1.0, 'b', 0.0)}
+        cells = {}
+        projection._links(rec, cells, 2, VIEW)
+        self.assertEqual(cells, {})
+
+    def test_links_leave_far_apart_neighbours_alone(self):
+        rec = {(0, 0): (3.5, 3.5, 1.0, 'a', 0.0), (1, 0): (3.5, 12.5, 1.0, 'b', 0.0)}
+        cells = {}
+        projection._links(rec, cells, 3, VIEW)
+        self.assertEqual(cells, {})
+
+    def test_a_single_layer_is_linked_but_never_hole_filled(self):
+        ring = {(0, 1): (1, 'u', 0), (2, 1): (1, 'd', 0), (1, 0): (1, 'l', 0), (1, 2): (1, 'r', 0)}
+        rec = {(0, 0): (3.5, 3.5, 1.0, 'a', 0.0), (1, 0): (3.5, 5.5, 1.0, 'b', 0.0)}
+        buf = projection.depthbuffer(SimpleNamespace(view=(0, 0, 20, 20)))
+        buf.cells.update(ring)
+        buf.open()
+        buf.lat.update({(): rec})
+        buf.own.update(ring)
+        buf.close()
+        self.assertIn((3, 4), buf.cells)
+        self.assertNotIn((1, 1), buf.cells)
 
     def test_bridges_join_cells_that_only_touch_diagonally(self):
         near = ((1, 1.0),)

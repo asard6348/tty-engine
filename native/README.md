@@ -1,0 +1,94 @@
+# Native core
+
+The optional Rust extension (`ttyengine._native`) and the plan for moving the rest of the
+per-frame work into it. The engine always runs without it; `TTYENGINE_PURE=1` forces the
+pure Python path.
+
+## The rule every stage follows
+
+1. The native path must produce results that are **bit-identical** to the Python path.
+2. Anything it does not handle is detected **before any side effect** and the unchanged Python
+   path runs instead (the physics step works this way: it journals every change and rolls back
+   on a bail-out).
+3. Both paths stay in the repository for good. The Python path is the specification and the
+   fallback for platforms without a wheel.
+4. A stage is only done when the parity tools below show no difference.
+
+## What is native today
+
+| Part | Where | Notes |
+| --- | --- | --- |
+| Broadphase grid | `native/src/lib.rs` | `Broadphase.near` |
+| Contact kernels | `native/src/kernels.rs` | normals, contact points, minimum translation |
+| Physics step | `native/src/world.rs` | mirrors body state, runs sweep, collisions, solver, depenetration and probe; rotation runs in Python between the two native phases |
+
+Falls back to Python per body, per frame, when a body needs a touch callback or a callable ghost
+that is not marked `pure`, a joint, an extra `onchange` listener, solid axes, or coordinates
+beyond ±1e11.
+
+## Where a frame goes (mixed scene: 120 bodies, 5 shadow lights, drifting camera)
+
+Measured on one shared sandbox core, so treat the shares as rough and the milliseconds as
+unreliable (identical code varied by up to 2x between runs).
+
+| Share of frame | Work |
+| --- | --- |
+| ~47% | render: `sync`, `layers`, `paint`, `shine`, `compose` |
+| ~34% | rotation for physics bodies (`_rotate`; the rasterizer itself is ~10%) |
+| ~15% | light shading (`_shadowed`, `shade`) |
+| ~6% | native physics glue (`_nsync`, `finish`) |
+
+## Why point ports stop paying
+
+These were measured or ruled out, not guessed:
+
+- A native `compose` or rasterizer on its own saves 6-10% of a frame, because the data it works
+  on (cell tuples, style strings, per-object dicts) lives in Python and every call converts it.
+- A spatial index for shadow boxes matched the original exactly but showed no measurable gain.
+- Skipping resting bodies is exact, but the per-tick refresh that would also have to be skipped
+  costs more than the step.
+
+A 10x change needs Rust to **own** the data, so Python only pushes what changed.
+
+## Target architecture
+
+- Rust owns a visual store: per object its cells, position, layer and flags; per scene its
+  camera, lights and view. Python pushes an update only when a transform's text, style,
+  rotation or position changes (the `_change` and `_dirty` hooks already exist for this).
+- Rust builds the back buffer, draws it, diffs it against the front buffer and returns the ANSI
+  string. Style transitions that are expensive to derive (`ansi.color_step`) are computed in
+  Python on a cache miss and cached on the Rust side.
+- Python keeps the public API, callbacks, parsing of styled text into cells, and every feature
+  the native renderer does not support yet (the frame falls back as a whole).
+
+## Stages
+
+Each stage widens what the native renderer accepts. Anything outside it falls back to the
+Python compositor for that frame.
+
+| Stage | Adds | Expected effect |
+| --- | --- | --- |
+| R1 | plain frames: coloured text objects, camera, layers, no lights, alpha, glass, rotation or projection | render cost ~5-10x lower on those frames |
+| R2 | lights, shading and shadows on the native back buffer | lit scenes join R1 |
+| R3 | alpha, glass and palette blending | transparent objects join |
+| R4 | rotated scenes (`turn`), projection, light halos | the remaining Python renderer paths |
+| R5 | rotation rasterizer and visual state owned by Rust | removes the rotation cost for spinning bodies |
+| R6 | push-based change flags instead of polling every transform each frame | per-frame Python cost no longer scales with object count |
+
+Expected end state: engine-side frame cost dominated by user Python code. User callbacks and
+per-property Python calls (about 1 us each) stay Python, so "10x" applies to engine work, not to
+a game's own update functions.
+
+## Checking a change
+
+```
+python tools/parity_frames.py > a.txt
+TTYENGINE_PURE=1 python tools/parity_frames.py > b.txt
+diff a.txt b.txt
+python tools/parity_physics.py 0 60
+```
+
+`parity_frames.py` prints a digest of every rendered frame for 11 scenes (rotation, panning,
+lit, physics, fog, multi-dimensional sprites). It can also compare two checkouts: run it with
+`PYTHONPATH` pointing at each and diff the output. `parity_physics.py` runs random physics scenes
+with callbacks and ghosts through both paths and reports any divergence.

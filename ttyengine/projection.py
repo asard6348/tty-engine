@@ -151,6 +151,18 @@ def _span(a, b, cells, reach, view, own):
                 own.add(spot)
 
 
+_FORWARD = ((1, 0), (0, 1), (1, 1), (1, -1))
+
+
+def _links(rec, cells, reach, view, own=None):
+    get = rec.get
+    for (c, r), a in rec.items():
+        for dc, dr in _FORWARD:
+            b = get((c + dc, r + dr))
+            if b is not None:
+                _span(a, b, cells, reach, view, own)
+
+
 def _bridges(lat, cells, reach, spacing, view, own=None):
     if len(lat) < 2:
         return
@@ -197,10 +209,15 @@ class depthbuffer:
         own = self.own
         self.lat = None
         self.own = None
-        if not lat or len(lat) < 2:
+        if not lat:
             return
         cells = self.cells
-        _bridges(lat, cells, REACH, self.steps, self.cam.view, own)
+        view = self.cam.view
+        for rec in lat.values():
+            _links(rec, cells, REACH, view, own)
+        if len(lat) < 2:
+            return
+        _bridges(lat, cells, REACH, self.steps, view, own)
         get = cells.get
         for _ in range(PASSES):
             found = _holes(own, cells)
@@ -304,6 +321,10 @@ class depthbuffer:
                                 hits.append((rr_, cc_))
                 if not hits:
                     hits.append((min(max(floor(pr), y0), y1 - 1), min(max(floor(pc), x0), x1 - 1)))
+                else:
+                    heart = (floor(pr), floor(pc))
+                    if y0 <= heart[0] < y1 and x0 <= heart[1] < x1 and heart not in hits:
+                        hits.append(heart)
                 for key in hits:
                     held = get(key)
                     if held is None or z >= held[0]:
