@@ -129,11 +129,11 @@ class CentreTests(unittest.TestCase):
 class FogTests(unittest.TestCase):
     def test_defaults(self):
         sc = make_scene()
-        self.assertEqual((sc.renderdistance, sc.fog, sc.fogstart), (0, 0, 0))
+        self.assertEqual((sc.renderdistance, sc.fog, sc.fogstart, sc.nearclip), (0, 0, 0, 0))
 
     def test_validation(self):
         sc = make_scene()
-        for name in ('renderdistance', 'fog', 'fogstart'):
+        for name in ('renderdistance', 'fog', 'fogstart', 'nearclip'):
             with self.assertRaises((ValueError, TypeError)):
                 setattr(sc, name, -1)
         with self.assertRaises((ValueError, TypeError)):
@@ -147,6 +147,34 @@ class FogTests(unittest.TestCase):
         sc.perspective = 1000
         sc.renderdistance = 5
         self.assertEqual(sorted(shown(sc).values()), ['a'])
+
+    def test_nearclip_drops_cells_close_to_the_eye(self):
+        sc = make_scene()
+        sc.obj().create('A', 0, 0, z=7)
+        sc.obj().create('B', 5, 0, z=0)
+        sc.perspective = 10
+        self.assertEqual(sorted(set(shown(sc).values())), ['A', 'B'])
+        sc.nearclip = 2
+        self.assertEqual(sorted(set(shown(sc).values())), ['A', 'B'])
+        sc.nearclip = 5
+        self.assertEqual(sorted(set(shown(sc).values())), ['B'])
+
+    def test_nearclip_changes_the_picture_without_other_changes(self):
+        sc = make_scene()
+        sc.obj().create('A', 0, 0, z=7)
+        sc.perspective = 10
+        before = shown(sc)
+        sc.nearclip = 5
+        self.assertEqual(shown(sc), {})
+        sc.nearclip = 0
+        self.assertEqual(shown(sc), before)
+
+    def test_nearclip_does_nothing_without_perspective(self):
+        sc = make_scene()
+        sc.obj().create('A', 0, 0, z=7)
+        before = shown(sc)
+        sc.nearclip = 50
+        self.assertEqual(shown(sc), before)
 
     def test_fader(self):
         sc = make_scene()

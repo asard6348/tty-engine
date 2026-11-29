@@ -422,6 +422,7 @@ class Scene:
         self._camturn = {}
         self._perspective = 0.0
         self._renderdistance = 0.0
+        self._nearclip = 0.0
         self._fog = 0.0
         self._fogstart = 0.0
         self._fogcolor = None
@@ -840,6 +841,13 @@ class Scene:
     @renderdistance.setter
     def renderdistance(self, value):
         self._distance('renderdistance', value)
+
+    @property
+    def nearclip(self):
+        return self._nearclip
+    @nearclip.setter
+    def nearclip(self, value):
+        self._distance('nearclip', value)
 
     @property
     def fog(self):

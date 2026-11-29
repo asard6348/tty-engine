@@ -253,6 +253,31 @@ class RenderedHoleTests(unittest.TestCase):
             sc.follow(obj)
             self.assertEqual(veils(depths(sc)), 0, (turns, cam))
 
+    def test_a_cube_around_the_eye_stays_closed_with_nearclip(self):
+        shell = Shapes.block((8, 8, 8), filled=True, surface=True, uniform=True)
+        for eye in (2, 3, 5):
+            for turn in (0, 20, 45, 70):
+                sc, obj = build(shell)
+                sc.perspective = eye
+                sc.nearclip = 3
+                t = obj.transform
+                t.xrotation = t.yrotation = t.zrotation = turn
+                sc.follow(obj, offset=(0, 0, 0))
+                found = shown(sc)
+                self.assertEqual(sealed(found) if found else set(), set(), (eye, turn))
+
+    def test_walls_that_run_towards_the_eye_stay_closed(self):
+        shell = Shapes.block((8, 8, 8), filled=True, surface=True, uniform=True)
+        for eye in (4, 6):
+            for turn in (0, 20, 45, 70):
+                sc, obj = build(shell)
+                sc.perspective = eye
+                t = obj.transform
+                t.xrotation = t.yrotation = t.zrotation = turn
+                sc.follow(obj, offset=(0, 0, 0))
+                found = shown(sc)
+                self.assertEqual(sealed(found) if found else set(), set(), (eye, turn))
+
     def test_wireframe_edges_stay_sparse(self):
         sc, obj = build(Shapes.block((10, 10, 10), char='#'))
         sc.camyrotation, sc.camxrotation = 33, 21

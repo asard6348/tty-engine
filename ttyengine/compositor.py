@@ -754,7 +754,7 @@ class Compositor:
     @staticmethod
     def signature(sc, tfs, env, view):
         return (env, view, sc.camrotation, tuple(sorted(sc._camturn.items())), sc.perspective, tuple(sc._camext), sc.aspect,
-                sc.renderdistance, sc.fog, sc.fogstart, sc.fogcolor,
+                sc.renderdistance, sc.nearclip, sc.fog, sc.fogstart, sc.fogcolor,
                 tuple([(t, t._rev, tuple(t._p)) for t in tfs if t.projected]))
 
     def raster(self, sc, tfs, view, bg):

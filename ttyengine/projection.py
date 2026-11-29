@@ -15,7 +15,7 @@ def spin(vec, planes):
 
 
 class camera:
-    __slots__ = ('n', 'a', 'f', 'planes', 'cam', 'xoff', 'yoff', 'cx', 'cy', 'view', 'dc', 'dr', 'far', 'fog')
+    __slots__ = ('n', 'a', 'f', 'planes', 'cam', 'xoff', 'yoff', 'cx', 'cy', 'view', 'dc', 'dr', 'far', 'near', 'fog')
 
     def __init__(self, sc, view):
         n = self.n = sc._axes.n
@@ -31,6 +31,7 @@ class camera:
         self.dc = spin([a] + [0.0] * (n - 1), planes)
         self.dr = spin([0.0, -1.0] + [0.0] * (n - 2), planes)
         self.far = sc.renderdistance
+        self.near = max(sc.nearclip, EPS)
         self.fog = (sc.fogstart, sc.fog) if sc.fog else None
 
     def iso(self, point):
@@ -79,7 +80,7 @@ def _dot(a, b):
     return sum([x * y for x, y in zip(a, b)])
 
 
-REACH = 3
+REACH = 12
 PASSES = 2
 
 
@@ -345,6 +346,7 @@ class depthbuffer:
         hy0 = 0.5 * (abs(dcy) + abs(dry))
         tilted = abs(dcy) > 1e-9 or abs(drx) > 1e-9
         far = cam.far
+        near = cam.near
         measured = bool(far or cam.fog)
         if measured:
             bb = _dot(base, base)
@@ -372,7 +374,7 @@ class depthbuffer:
             z = zb + c * dcz + r * drz
             if f:
                 den = f - z
-                if den <= EPS:
+                if den <= near:
                     continue
                 s = f / den
             else:
