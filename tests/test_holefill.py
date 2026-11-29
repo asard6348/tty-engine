@@ -62,6 +62,32 @@ def pieces(found):
     return count
 
 
+def veils(cells):
+    count = 0
+    for (r, c), held in cells.items():
+        for a, b in (((r, c - 1), (r, c + 1)), ((r - 1, c), (r + 1, c)), ((r - 1, c - 1), (r + 1, c + 1)), ((r - 1, c + 1), (r + 1, c - 1))):
+            if a in cells and b in cells and abs(cells[a][0] - cells[b][0]) < 3 and held[0] < min(cells[a][0], cells[b][0]) - 3:
+                count += 1
+                break
+    return count
+
+
+def depths(sc):
+    taken = {}
+    original = projection.depthbuffer.text
+
+    def text(self, fade=None):
+        taken['cells'] = dict(self.cells)
+        return original(self, fade)
+
+    projection.depthbuffer.text = text
+    try:
+        shown(sc)
+    finally:
+        projection.depthbuffer.text = original
+    return taken.get('cells', {})
+
+
 def build(sprite):
     sc = make_scene()
     sc.perspective = 50
@@ -214,6 +240,19 @@ class RenderedHoleTests(unittest.TestCase):
             sc.camxrotation, sc.camyrotation, sc.camzrotation = x, y, z
             self.assertEqual(pieces(shown(sc)), 1, (x, y, z))
 
+    def test_far_faces_do_not_show_through_a_turned_cube(self):
+        shell = Shapes.block((12, 12, 12), filled=True, surface=True, uniform=True)
+        for turns, cam in (((232, 214, 201), (37, 56)), ((59, 310, 347), (54, 34)),
+                           ((113, 133, 214), (18, 23)), ((220, 56, 15), (52, 19)),
+                           ((139, 126, 211), (35, 54)), ((69, 290, 302), (11, 17))):
+            sc, obj = build(shell)
+            sc.perspective = 40
+            t = obj.transform
+            t.xrotation, t.yrotation, t.zrotation = turns
+            sc.camxrotation, sc.camyrotation = cam
+            sc.follow(obj)
+            self.assertEqual(veils(depths(sc)), 0, (turns, cam))
+
     def test_wireframe_edges_stay_sparse(self):
         sc, obj = build(Shapes.block((10, 10, 10), char='#'))
         sc.camyrotation, sc.camxrotation = 33, 21
@@ -254,6 +293,41 @@ class BufferTests(unittest.TestCase):
         cells = {}
         projection._bridges({(): {(0, 0): (3.5, 3.5, 1.0, 'a', 0.0)}}, cells, 2, (), VIEW)
         self.assertEqual(cells, {})
+
+    def test_sweep_covers_the_whole_footprint_between_two_cells(self):
+        geo = (1.0, 0.0, 0.0, 1.0, 1.0, 1.0, False, 0.0)
+        a = (3.5, 3.5, 1.0, 'a', 0.0)
+        b = (3.5, 7.5, 2.0, 'b', 0.0)
+        cells = {}
+        projection._sweep(a, b, cells, 5, VIEW, set(), geo)
+        rows = {r for r, _ in cells}
+        cols = {c for _, c in cells}
+        self.assertEqual(rows, {2, 3, 4})
+        self.assertEqual(cols, set(range(2, 9)))
+
+    def test_sweep_keeps_nearer_cells(self):
+        geo = (1.0, 0.0, 0.0, 1.0, 0.5, 0.5, False, 0.0)
+        a = (3.5, 3.5, 1.0, 'a', 0.0)
+        b = (3.5, 6.5, 1.0, 'b', 0.0)
+        cells = {(3, 4): (9.0, 'n', 0.0), (3, 5): (0.5, 'f', 0.0)}
+        projection._sweep(a, b, cells, 5, VIEW, set(), geo)
+        self.assertEqual(cells[(3, 4)], (9.0, 'n', 0.0))
+        self.assertEqual(cells[(3, 5)][1], 'b')
+
+    def test_sweep_ignores_cells_that_already_touch(self):
+        geo = (1.0, 0.0, 0.0, 1.0, 0.5, 0.5, False, 0.0)
+        cells = {}
+        projection._sweep((3.5, 3.5, 1.0, 'a', 0.0), (3.5, 4.5, 1.0, 'b', 0.0), cells, 5, VIEW, set(), geo)
+        self.assertEqual(cells, {})
+
+    def test_sweep_follows_a_tilted_cell(self):
+        geo = (1.0, 0.5, 0.0, 1.0, 1.0, 1.0, True, 0.0)
+        a = (5.5, 3.5, 1.0, 'a', 0.0)
+        b = (5.5, 7.5, 1.0, 'b', 0.0)
+        cells = {}
+        projection._sweep(a, b, cells, 5, VIEW, set(), geo)
+        self.assertTrue({(5, 4), (5, 5), (5, 6)} <= set(cells))
+        self.assertTrue(all(2 <= r <= 8 for r, _ in cells))
 
     def test_links_join_neighbours_in_one_plane(self):
         rec = {(0, 0): (3.5, 3.5, 1.0, 'a', 0.0), (1, 0): (3.5, 5.5, 1.0, 'b', 0.0)}

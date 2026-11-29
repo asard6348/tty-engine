@@ -125,6 +125,94 @@ def _holes(own, cells):
 _AROUND = ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1))
 
 
+def _sweep(a, b, cells, reach, view, own, geo):
+    dr = b[0] - a[0]
+    dc = b[1] - a[1]
+    if max(abs(dr), abs(dc)) <= (0.5 if geo[6] else 1):
+        return
+    floor = math.floor
+    if max(abs(floor(b[0]) - floor(a[0])), abs(floor(b[1]) - floor(a[1]))) > reach:
+        return
+    _span(a, b, cells, reach, view, own)
+    ax, ay, bx, by, hx, hy, tilted, focal = geo
+    if focal:
+        far = focal - a[2]
+        near = focal - b[2]
+        if far <= EPS or near <= EPS:
+            return
+        s = focal * (1 / far + 1 / near) / 2
+    else:
+        s = 1.0
+    if tilted:
+        ax *= s
+        ay *= s
+        bx *= s
+        by *= s
+    else:
+        ax = 2 * hx * s
+        ay = 0.0
+        bx = 0.0
+        by = 2 * hy * s
+    det = ax * by - ay * bx
+    if abs(det) < 1e-9:
+        return
+    x0, y0, x1, y1 = view
+    ex = (abs(ax) + abs(bx)) / 2
+    ey = (abs(ay) + abs(by)) / 2
+    lo_c = max(floor(min(a[1], b[1]) - ex), x0)
+    hi_c = min(floor(max(a[1], b[1]) + ex) + 1, x1)
+    lo_r = max(floor(min(a[0], b[0]) - ey), y0)
+    hi_r = min(floor(max(a[0], b[0]) + ey) + 1, y1)
+    if lo_c >= hi_c or lo_r >= hi_r:
+        return
+    du = (dc * by - dr * bx) / det
+    dv = (ax * dr - ay * dc) / det
+    if -1.0 <= du <= 1.0 and -1.0 <= dv <= 1.0:
+        return
+    get_cell = cells.get
+    pad = 0.5 + 1e-9
+    for rr in range(lo_r, hi_r):
+        qy = rr + 0.5 - a[0]
+        for cc in range(lo_c, hi_c):
+            qx = cc + 0.5 - a[1]
+            u = (qx * by - qy * bx) / det
+            v = (ax * qy - ay * qx) / det
+            lo = 0.0
+            hi = 1.0
+            if du > 1e-12 or du < -1e-12:
+                t0 = (u - pad) / du
+                t1 = (u + pad) / du
+                if t0 > t1:
+                    t0, t1 = t1, t0
+                if t0 > lo:
+                    lo = t0
+                if t1 < hi:
+                    hi = t1
+            elif u > pad or u < -pad:
+                continue
+            if lo > hi:
+                continue
+            if dv > 1e-12 or dv < -1e-12:
+                t0 = (v - pad) / dv
+                t1 = (v + pad) / dv
+                if t0 > t1:
+                    t0, t1 = t1, t0
+                if t0 > lo:
+                    lo = t0
+                if t1 < hi:
+                    hi = t1
+            elif v > pad or v < -pad:
+                continue
+            if lo > hi:
+                continue
+            end = a if lo + hi < 1 else b
+            held = get_cell((rr, cc))
+            if held is None or end[2] >= held[0]:
+                cells[rr, cc] = (end[2], end[3], end[4])
+            if own is not None:
+                own.add((rr, cc))
+
+
 def _span(a, b, cells, reach, view, own):
     dr = b[0] - a[0]
     dc = b[1] - a[1]
@@ -163,10 +251,11 @@ def _links(rec, cells, reach, view, own=None):
                 _span(a, b, cells, reach, view, own)
 
 
-def _bridges(lat, cells, reach, spacing, view, own=None):
+def _bridges(lat, cells, reach, spacing, view, own=None, feet=None):
     if len(lat) < 2:
         return
     for tag, rec in lat.items():
+        geo = feet.get(tag) if feet else None
         for k, (_, step) in enumerate(spacing):
             if step > 1 + 1e-9:
                 continue
@@ -177,17 +266,24 @@ def _bridges(lat, cells, reach, spacing, view, own=None):
             for key, a in rec.items():
                 b = get(key)
                 if b is not None:
-                    _span(a, b, cells, reach, view, own)
+                    if geo is None:
+                        _span(a, b, cells, reach, view, own)
+                    else:
+                        _sweep(a, b, cells, reach, view, own, geo)
                     continue
                 c, r = key
                 for dc, dr in _AROUND:
                     b = get((c + dc, r + dr))
-                    if b is not None:
+                    if b is None:
+                        continue
+                    if geo is None:
                         _span(a, b, cells, reach, view, own)
+                    else:
+                        _sweep(a, b, cells, reach, view, own, geo)
 
 
 class depthbuffer:
-    __slots__ = ('cells', 'cam', 'lat', 'steps', 'own')
+    __slots__ = ('cells', 'cam', 'lat', 'steps', 'own', 'feet')
 
     def __init__(self, cam):
         self.cells = {}
@@ -195,10 +291,12 @@ class depthbuffer:
         self.lat = None
         self.own = None
         self.steps = ()
+        self.feet = {}
 
     def open(self, steps=None):
         self.lat = {}
         self.own = set()
+        self.feet = {}
         self.steps = tuple(sorted(steps.items())) if steps else ()
 
     def lattice(self, offset):
@@ -217,7 +315,7 @@ class depthbuffer:
             _links(rec, cells, REACH, view, own)
         if len(lat) < 2:
             return
-        _bridges(lat, cells, REACH, self.steps, view, own)
+        _bridges(lat, cells, REACH, self.steps, view, own, self.feet)
         get = cells.get
         for _ in range(PASSES):
             found = _holes(own, cells)
@@ -259,6 +357,8 @@ class depthbuffer:
         get = buf.get
         lat = self.lat
         rec = lat.setdefault(self.lattice(offset), {}) if lat is not None else None
+        if rec is not None:
+            self.feet[self.lattice(offset)] = (dcx / a, -dcy, drx / a, -dry, hx0, hy0, tilted, self.cam.f)
         own = self.own
         floor = math.floor
         ceil = math.ceil
