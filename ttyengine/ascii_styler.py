@@ -605,7 +605,7 @@ class Shapes:
                 return sum([((i - r) / o) ** 2 for i, r, o in zip(index, radii, offs)]) <= 1
 
             widths = _widths(thickness, len(counts), uniform, aspect, step)
-            return _solid(counts, inside, char, filled, widths, surface, axes, step, _on_planes(radii))
+            return _solid(counts, inside, char, filled, widths, surface, axes, step, _whole)
         rx, ry = radii
         rx = round(rx)
         ry = round(ry)
