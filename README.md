@@ -486,6 +486,46 @@ dx, dy = ball.transform.forward(1, angle=heading)
 </details>
 
 <details>
+<summary><b>Multi-dimensional geometry</b></summary>
+
+Every plane-only helper on `transform` has a `_nd` variant that works over all the axes of the scene (`scene.axes`), for flat objects and for objects with a `sprite`, turned or not. Points are tuples `(x, y, z, w, ...)`; a point with fewer values than the scene has axes lands in the object's own layer for the missing ones.
+
+| Plane | Every axis | Returns |
+|-------|------------|---------|
+| `cells(mode)` | `cells_nd(mode)` | set of `(x, y, z, ...)` cells |
+| `collides(objs, mode)` | `collides_nd(objs, mode)` | `{object: overlapping cells}` |
+| `normal(other)` | `normal_nd(other)` | unit vector pointing out of `other`, or `None` |
+| `tolocal(pixels)`, `toworld(pixels)` | `tolocal_nd(points)`, `toworld_nd(points)` | sets of points |
+| `worldcells()`, `world_to_rtext_all(x, y)`, `rtext_to_world(c, r)` | `worldcells_nd()`, `world_to_rtext_nd(point)`, `rtext_to_world_nd(coord)` | world cells, sprite coordinates `(c, r, *layers)` |
+| `extent(local)` | `extent_nd(local)` | `(centre, half sizes)` |
+| `xlen()`, `ylen()` | `lens_nd()` | length along every axis |
+| `pivot(local)` | `pivot_nd(local)` | the point the object turns about |
+| `forward(move, offset, angle)` | `forward_nd(move, offset, angle, turns)` | step along the heading |
+| `point(tx, ty)`, `aim(obj)` | `point_nd(*target)`, `aim_nd(obj)` | unit direction vector |
+| `approaching(normal)`, `bounce(normal)` | `approaching_nd(normal, heading)`, `bounce_nd(normal, heading, incoming_only)` | `bool`, reflected heading |
+| `cut(x, y, r, shape)`, `cutpoints(...)` | `cut_nd(point, r, shape)`, `cutpoints_nd(points, r, shape)` | `True` when cells were removed |
+| `split()`, `split_at(walls)` | `split_nd()`, `split_at_nd(walls)` | splits into connected pieces |
+
+In N dimensions a heading is a unit vector instead of an angle. `heading_nd()` is the direction the object faces: its `rotation` about `z` followed by its `turns`. Vectors are in world units (a row or a layer step is 1, a column is `aspect`), so `forward_nd`, `point_nd`, `normal_nd` and `bounce_nd` can be combined directly.
+
+```python
+heading = ball.transform.heading_nd()
+hit = ball.transform.normal_nd(wall)
+if hit is not None and ball.transform.approaching_nd(hit, heading):
+    heading = ball.transform.bounce_nd(hit, heading)
+
+dx, dy, dz = ship.transform.forward_nd(2)
+direction = ship.transform.aim_nd(target)
+
+block.transform.cut_nd((10, 4, 2), r=3)
+block.transform.split_nd()
+```
+
+`shape` is `'sphere'` (default), `'cube'` or `'diamond'`, with `r` in world units. Cutting and splitting a sprite object keep every remaining cell where it was, whether or not the object is rotated or turned; pieces keep the velocity along every axis. Flat objects without a sprite are cut and split exactly like `cut` and `split` do. Sprite coordinates are the `(column, row, layer, ...)` keys of `sprite.cells`.
+
+</details>
+
+<details>
 <summary><b>Humanoid figures</b></summary>
 
 A `humanoid` component turns an object into the root of a jointed, posable figure. A figure is a graph of parts: every part is built from the text you give it, one part has no parent and becomes the object itself, and every other part hangs off a parent through a joint. Nothing is built in, so the same component makes people, spiders, robots or trees.
