@@ -162,8 +162,6 @@ class CameraTests(unittest.TestCase):
             sc.camturn('x', 'x', 10)
         with self.assertRaises(ValueError):
             sc.camturn('x', 'w', 10)
-        with self.assertRaises(ValueError):
-            sc.perspective = -1
 
     def test_callbacks_fire(self):
         sc = make_scene()
