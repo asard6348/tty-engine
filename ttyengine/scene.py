@@ -835,8 +835,8 @@ class Scene:
     @perspective.setter
     def perspective(self, value):
         value = float(value or 0.0)
-        if value < 0:
-            raise ValueError('perspective is a focal distance and cannot be negative')
+        #if value < 0:
+        #    raise ValueError('perspective is a focal distance and cannot be negative')
         old = self._perspective
         self._perspective = value
         if value != old:
