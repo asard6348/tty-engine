@@ -278,6 +278,13 @@ class RenderedHoleTests(unittest.TestCase):
                 found = shown(sc)
                 self.assertEqual(sealed(found) if found else set(), set(), (eye, turn))
 
+    def test_stretched_wireframe_near_a_low_eye_stays_in_one_piece(self):
+        sc, obj = build(Shapes.block((8, 8, 8), filled=False, surface=True, uniform=True))
+        sc.perspective = 3
+        sc.camyrotation = 25
+        sc.follow(obj, offset=(-12, 0, -6))
+        self.assertEqual(pieces(shown(sc)), 1)
+
     def test_wireframe_edges_stay_sparse(self):
         sc, obj = build(Shapes.block((10, 10, 10), char='#'))
         sc.camyrotation, sc.camxrotation = 33, 21
@@ -371,6 +378,19 @@ class BufferTests(unittest.TestCase):
         rec = {(0, 0): (3.5, 3.5, 1.0, 'a', 0.0), (2, 0): (3.5, 5.5, 1.0, 'b', 0.0)}
         cells = {}
         projection._links(rec, cells, 2, VIEW)
+        self.assertEqual(cells, {})
+
+    def test_links_cross_gaps_wider_than_the_view_is_clipped_to_it(self):
+        rec = {(0, 0): (3.5, -40.5, 1.0, 'a', 0.0), (1, 0): (3.5, 60.5, 2.0, 'b', 0.0)}
+        cells = {}
+        projection._links(rec, cells, 400, VIEW)
+        self.assertEqual({c for _, c in cells}, set(range(0, 20)))
+        self.assertEqual({r for r, _ in cells}, {3})
+
+    def test_links_ignore_segments_that_miss_the_view(self):
+        rec = {(0, 0): (30.5, -40.5, 1.0, 'a', 0.0), (1, 0): (30.5, 60.5, 2.0, 'b', 0.0)}
+        cells = {}
+        projection._links(rec, cells, 400, VIEW)
         self.assertEqual(cells, {})
 
     def test_links_leave_far_apart_neighbours_alone(self):

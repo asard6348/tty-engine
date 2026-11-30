@@ -6,7 +6,7 @@ os.environ.setdefault("COLUMNS", "100")
 os.environ.setdefault("LINES", "40")
 
 from ttyengine import scene as scene_mod
-from ttyengine.ascii_styler import Styler
+from ttyengine.ascii_styler import Shapes, Styler
 
 
 def make_scene(**cam):
@@ -117,3 +117,42 @@ class ProjectedShadowTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TurnedLightTests(unittest.TestCase):
+    def layers(self, turn):
+        sc = make_scene(camxrotation=1e-9)
+        sc.obj().create('o', 0, 0, z=15, light=dict(radius=30, shadows=False))
+        thing = sc.obj().create(None, 2, 0, z=0, sprite=Styler.sprite(['A', 'B'], step=10))
+        thing.transform.yrotation = turn
+        out = paint(sc)
+        return level(out, 'A') or 0, level(out, 'B') or 0
+
+    def test_turned_layers_are_lit_where_they_stand_now(self):
+        front = self.layers(0)[1]
+        self.assertGreater(front, 0)
+        self.assertEqual(self.layers(180)[0], front)
+
+    def lit_cube(self, faces, turn):
+        sc = make_scene(camxrotation=1e-9)
+        sc.perspective = 60
+        sc.ambient = 0.0
+        cube = sc.obj().create(None, 0, 0, sprite=Shapes.block((10, 10, 10), filled=True, surface=True, uniform=True))
+        cube.transform.yrotation = turn
+        sc.follow(cube)
+        sc.obj().create('o', 40, 0, z=30, light=dict(radius=200, alpha=0.6, mix=0, shadows=False, faces=faces))
+        out = paint(sc)
+        return sorted({int(m) for m in re.findall(r'\x1b\[38;2;(\d+);\d+;\d+m', out)})
+
+    def test_faces_shade_by_direction(self):
+        self.assertGreater(len(self.lit_cube(1.0, 40)), len(self.lit_cube(0.0, 40)))
+
+    def test_faces_follow_the_turn(self):
+        self.assertNotEqual(self.lit_cube(1.0, 0), self.lit_cube(1.0, 60))
+
+    def test_faces_setting_is_clamped(self):
+        sc = make_scene()
+        lamp = sc.obj().create('o', 0, 0, light=dict(faces=3))
+        self.assertEqual(lamp.light.faces, 1.0)
+        lamp.light.faces = -1
+        self.assertEqual(lamp.light.faces, 0.0)

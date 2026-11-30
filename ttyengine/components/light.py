@@ -29,7 +29,7 @@ class light(_lerpable, _keyed):
     _required = [transform]
     _watch = frozenset(('x', 'y', 'rotation', 'text', 'rtext', 'htext', 'aspect') + _ax.NAMES[2:])
     _settings = ('color', 'alpha', 'radius', 'falloff', 'shadows', 'shadowalpha', 'selfshadow',
-                 'cone', 'direction', 'offset', 'mix', 'affect', 'on', 'glow', 'length', 'focus', 'translucent')
+                 'cone', 'direction', 'offset', 'mix', 'affect', 'on', 'glow', 'length', 'focus', 'translucent', 'faces')
     _stamps = {}
 
     def on_discard(self):
@@ -66,6 +66,7 @@ class light(_lerpable, _keyed):
         self._glow = False
         self._length = 0.0
         self._focus = 0.0
+        self._faces = 0.0
         self._glowkey = None
         self._glowrows = []
         self._halokey = None
@@ -244,6 +245,31 @@ class light(_lerpable, _keyed):
     def focus(self, value):
         self._focus = max(0.0, min(1.0, value))
         self._touch()
+
+    @property
+    def faces(self):
+        return self._faces
+    @faces.setter
+    def faces(self, value):
+        self._faces = max(0.0, min(1.0, float(value)))
+        self._touch()
+
+    def facing(self, x, y, extra, normal):
+        if not self._faces or normal is None:
+            return 1.0
+        lc = self.centre()
+        ox, oy = self._origin
+        a = self.t.aspect
+        lx = (ox - x) * a
+        ly = oy - y
+        lz = (lc[0] if lc else 0.0) - (extra[0] if extra else 0.0)
+        size = math.sqrt(lx * lx + ly * ly + lz * lz)
+        if size < 1e-9:
+            return 1.0
+        dot = (normal[0] * lx + normal[1] * ly + normal[2] * lz) / size
+        if not normal[3]:
+            dot = abs(dot)
+        return 1.0 - self._faces + self._faces * max(0.0, dot)
 
     def _affects(self, o):
         return _matches(self._affect, o)
@@ -677,7 +703,7 @@ class light(_lerpable, _keyed):
         return out
 
     @staticmethod
-    def shade(scene, obj, text, at=None):
+    def shade(scene, obj, text, at=None, place=None):
         lights = [l for l in scene.lights if l.on and l._affects(obj)]
         ambient = max(0.0, min(1.0, scene.ambient))
         if not lights and ambient >= 1:
@@ -685,7 +711,7 @@ class light(_lerpable, _keyed):
         t = obj.transform
         pixels = t.parse_pixels(text)
         ox, oy = t._origin()
-        if lights and pixels:
+        if lights and pixels and place is None:
             cols = [k[0] for k in pixels]
             rows = [k[1] for k in pixels]
             left = ox + min(cols)
@@ -704,11 +730,16 @@ class light(_lerpable, _keyed):
                 reaching.append(l)
             lights = reaching
         depth = {}
-        if lights and scene.projected():
+        spots = {}
+        if place is not None:
+            spots = {id(l): l.centre() for l in lights}
+            at = None
+        elif lights and scene.projected():
             at = tuple(t._p[2:]) if at is None else at
             depth = {id(l): l.separation(at) for l in lights}
         else:
             at = None
+        deep = scene.projected()
         fgdef = tuple(scene.fgcolor)
         bgdef = tuple(scene.bgcolor)
         owner = id(obj)
@@ -722,8 +753,16 @@ class light(_lerpable, _keyed):
             total = 0.0
             mixsum = 0.0
             red = green = blue = 0.0
+            if place is not None:
+                px, py, pz, normal = place(ci, ri)
             for l in lights:
-                c = l.contribution(ox + ci + 0.5, oy - ri - 0.5, owner, depth.get(id(l), 0.0), at)
+                if place is not None:
+                    q = math.sqrt(sum([(u - v) ** 2 for u, v in zip(pz, spots[id(l)])]))
+                    c = l.contribution(px, py, owner, q, pz if deep else None)
+                    if c > 0 and l._faces:
+                        c *= l.facing(px, py, pz, normal)
+                else:
+                    c = l.contribution(ox + ci + 0.5, oy - ri - 0.5, owner, depth.get(id(l), 0.0), at)
                 if c > 0:
                     total += c
                     mixsum += c * l._mix

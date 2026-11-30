@@ -8,6 +8,7 @@ import subprocess
 from itertools import groupby
 from operator import itemgetter, ne
 from . import ansi
+from . import surface as _surface
 from . import cells as _cells
 from . import fog as _fog
 from . import projection as _projection
@@ -763,12 +764,13 @@ class Compositor:
         cam = _projection.camera(sc, view)
         buf = _projection.depthbuffer(cam)
         shaded = bool(sc.lights) or sc.ambient < 1
+        faced = any(l.on and l.faces for l in sc.lights)
         for t in sorted(tfs, key=lambda t: t.z):
             if not t.projected or not t.show:
                 continue
             held = t._sprite
             buf.open(dict(zip(held.axes, held.steps)) if held is not None else None)
-            self.drawn(sc, t, cam, buf, shaded)
+            self.drawn(sc, t, cam, buf, shaded, faced)
             buf.close()
         found = buf.text(_fog.fader(sc) if cam.fog else None)
         if not found:
@@ -776,13 +778,15 @@ class Compositor:
         grid = self.parse(sc, found, False)
         return [(view[0], view[1], grid)]
 
-    def drawn(self, sc, t, cam, buf, shaded):
+    def drawn(self, sc, t, cam, buf, shaded, faced=False):
         p = t._p
         held = t._sprite
         if t._turns:
-            self.turned(sc, t, cam, buf, shaded)
+            self.turned(sc, t, cam, buf, shaded, faced)
             return
         if held is not None:
+            flat = faced and not t.rotation % 360 and t._flip is None
+            pivot = t.parts()[1] if flat and shaded else None
             for offset, plane in t.planes():
                 origin = list(p)
                 origin[0] += t.vx
@@ -790,7 +794,10 @@ class Compositor:
                 for k, value in enumerate(offset):
                     origin[k] += value
                 if shaded:
-                    plane = self.shade(sc, t, plane, origin)
+                    place = None
+                    if flat:
+                        place = self.placer(sc, t, origin, offset, pivot, [], True)
+                    plane = self.shade(sc, t, plane, origin, place)
                 buf.plane(origin, plane, offset)
             return
         text = t._shown()
@@ -806,7 +813,7 @@ class Compositor:
         origin[1] += t.vy
         buf.plane(origin, plane)
 
-    def turned(self, sc, t, cam, buf, shaded):
+    def turned(self, sc, t, cam, buf, shaded, faced=False):
         p = t._p
         layers, pivot = t.parts()
         spun = t.spun()
@@ -815,12 +822,56 @@ class Compositor:
             for k, value in enumerate(offset):
                 origin[k] += value
             if shaded:
-                plane = self.shade(sc, t, plane, origin)
+                plane = self.shade(sc, t, plane, origin, self.placer(sc, t, origin, offset, pivot, spun, faced))
             base, dcv, drv = cam.rig(origin, spun, pivot)
             buf.splat(plane, base, dcv, drv, offset)
 
     @staticmethod
-    def shade(sc, t, plane, origin):
+    def placer(sc, t, origin, offset, pivot, spun, faced):
+        a = sc.aspect or 0.5
+        n = len(t._p)
+        pc, pr, mid = pivot
+        held = t._sprite
+        centre = [origin[0] + pc, origin[1] - pr] + [0] * (n - 2)
+        local = [(0.5 - pc) * a, pr - 0.5] + [0.0] * (n - 2)
+        for k in range(2, n):
+            centre[k] = mid[k - 2] if k - 2 < len(mid) else 0
+            local[k] = (origin[k] if k < len(origin) else 0) - centre[k]
+        moved = _projection.spin(local, spun)
+        base = [centre[0] * a + moved[0]] + [centre[k] + moved[k] for k in range(1, n)]
+        dc = _projection.spin([a] + [0.0] * (n - 1), spun)
+        dr = _projection.spin([0.0, -1.0] + [0.0] * (n - 2), spun)
+        found = None
+        path = ()
+        axis = 2
+        if faced and held is not None:
+            found = _surface.normals(held, a)
+            axis = held.axes[0]
+            path = tuple([int(round((offset[ax] if ax < len(offset) else 0) / step))
+                          for ax, step in zip(held.axes, held.steps)])
+        turned = {}
+
+        def place(ci, ri):
+            x = (base[0] + ci * dc[0] + ri * dr[0]) / a
+            y = base[1] + ci * dc[1] + ri * dr[1]
+            extra = tuple([base[k] + ci * dc[k] + ri * dr[k] for k in range(2, n)])
+            normal = None
+            if found is not None:
+                v = found.get((ci, ri) + path)
+                if v is not None:
+                    normal = turned.get(v)
+                    if normal is None:
+                        vec = [0.0] * n
+                        vec[0] = v[0]
+                        vec[1] = v[1]
+                        vec[axis] = v[2]
+                        vec = _projection.spin(vec, spun)
+                        normal = turned[v] = (vec[0], vec[1], vec[2] if n > 2 else 0.0, v[3])
+            return x, y, extra, normal
+        return place
+
+    @staticmethod
+    def shade(sc, t, plane, origin, place=None):
         from .components.light import light
         if not plane:
             return plane
@@ -828,7 +879,7 @@ class Compositor:
         for (c, r), cell in plane.items():
             rows[r][c] = cell
         text = _cells.build(rows)
-        found = light.shade(sc, t.obj, text, tuple(origin[2:]))
+        found = light.shade(sc, t.obj, text, tuple(origin[2:]), place)
         if found is text:
             return plane
         lit = {}

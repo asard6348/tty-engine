@@ -80,7 +80,7 @@ def _dot(a, b):
     return sum([x * y for x, y in zip(a, b)])
 
 
-REACH = 12
+REACH = 4
 PASSES = 2
 
 
@@ -228,8 +228,26 @@ def _span(a, b, cells, reach, view, own):
     if gap <= 1 or gap > reach:
         return
     x0, y0, x1, y1 = view
+    lo = 0.0
+    hi = 1.0
+    for start, delta, low, high in ((a[0], dr, y0, y1), (a[1], dc, x0, x1)):
+        if delta > 1e-12 or delta < -1e-12:
+            t0 = (low - start) / delta
+            t1 = (high - start) / delta
+            if t0 > t1:
+                t0, t1 = t1, t0
+            if t0 > lo:
+                lo = t0
+            if t1 < hi:
+                hi = t1
+        elif start < low or start >= high:
+            return
+    if lo > hi:
+        return
+    first = max(1, math.floor(lo * gap))
+    last = min(gap - 1, math.ceil(hi * gap))
     get_cell = cells.get
-    for n in range(1, gap):
+    for n in range(first, last + 1):
         f = n / gap
         spot = (floor(a[0] + dr * f), floor(a[1] + dc * f))
         if spot[0] < y0 or spot[0] >= y1 or spot[1] < x0 or spot[1] >= x1:
@@ -314,11 +332,12 @@ class depthbuffer:
             return
         cells = self.cells
         view = self.cam.view
+        reach = REACH * max(view[2] - view[0], view[3] - view[1])
         for rec in lat.values():
-            _links(rec, cells, REACH, view, own)
+            _links(rec, cells, reach, view, own)
         if len(lat) < 2:
             return
-        _bridges(lat, cells, REACH, self.steps, view, own, self.feet)
+        _bridges(lat, cells, reach, self.steps, view, own, self.feet)
         get = cells.get
         for _ in range(PASSES):
             found = _holes(own, cells)
