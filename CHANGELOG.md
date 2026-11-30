@@ -39,6 +39,7 @@
 - New `scene.nearclip` (a distance from the eye, default 0 = off and unchanged): with perspective on, cells closer to the eye than that are not drawn. Parts of an object that are inside or right in front of the eye are magnified so much that they smear over the screen and leave holes in the rest of the object. The bridge between neighbouring cells now spans up to 12 screen cells instead of 3, so walls that run towards the eye stay closed.
 - Faster start-up: `__version__` is looked up on first access, and `inspect` and `zipfile` are imported only when a callback signature or a figlet font is needed, which cuts about a third off the import time.
 - New opt-in `scene.rotation_quantum` (degrees, default 0 = off and unchanged). When set, spinning physics bodies accumulate their rotation and commit it in multiples of this angle, which skips rotation work on frames that would change less than one step and lets the rotation cache hit more often. The rotation never drifts: it stays within one quantum of the exact value.
+- Faster compositing with identical output: when the native core is built, painting sprites and building the changed-cell escape sequences run in Rust on interned cells, and each sprite grid is compiled once and reused. Frames that need transparency, per-cell lights, a rotated camera or tmux passthrough use the unchanged Python compositor. `Compositor.native = False` switches it off for one compositor.
 
 ## 0.2.4
 

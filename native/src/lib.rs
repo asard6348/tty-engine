@@ -3,6 +3,7 @@ use pyo3::types::PyList;
 use pyo3::exceptions::PyValueError;
 use pyo3::{PyTraverseError, PyVisit};
 
+mod canvas;
 mod hash;
 mod kernels;
 mod shape;
@@ -275,6 +276,7 @@ impl Grid {
 fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Grid>()?;
     m.add_class::<world::World>()?;
+    m.add_class::<canvas::Canvas>()?;
     m.add_function(wrap_pyfunction!(fit_rows, m)?)?;
     m.add_function(wrap_pyfunction!(contact_normal, m)?)?;
     m.add_function(wrap_pyfunction!(mtv, m)?)?;

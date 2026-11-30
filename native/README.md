@@ -20,6 +20,7 @@ pure Python path.
 | --- | --- | --- |
 | Broadphase grid | `native/src/lib.rs` | `Broadphase.near` |
 | Contact kernels | `native/src/kernels.rs` | normals, contact points, minimum translation |
+| Compositor paint and emit | `native/src/canvas.rs` | sprite grids compiled once and cached by identity; paints, diffs against the front buffer and builds the escape sequences; style transitions come from Python on a cache miss |
 | Physics step | `native/src/world.rs` | mirrors body state, runs sweep, collisions, solver, depenetration and probe; rotation runs in Python between the two native phases |
 
 Falls back to Python per body, per frame, when a body needs a touch callback or a callable ghost
@@ -68,7 +69,8 @@ Python compositor for that frame.
 
 | Stage | Adds | Expected effect |
 | --- | --- | --- |
-| R1 | plain frames: coloured text objects, camera, layers, no lights, alpha, glass, rotation or projection | render cost ~5-10x lower on those frames |
+| R1a (done) | native paint and emit for plain frames: coloured text objects, camera, layers; falls back for glass, per-cell lights, rotated camera, tmux | about 2x on render-bound frames; `sync` and `layers` are still Python |
+| R1b | `sync` and `layers` on the Rust side, fed by push notifications | the remaining render cost on those frames |
 | R2 | lights, shading and shadows on the native back buffer | lit scenes join R1 |
 | R3 | alpha, glass and palette blending | transparent objects join |
 | R4 | rotated scenes (`turn`), projection, light halos | the remaining Python renderer paths |

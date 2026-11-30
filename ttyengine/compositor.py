@@ -131,9 +131,18 @@ def detect_refresh():
     return _detected[0]
 
 
+try:
+    from . import _native as _nat
+except ImportError:
+    _nat = None
+if os.environ.get('TTYENGINE_PURE'):
+    _nat = None
+
 class Compositor:
     runs = re.compile(b'\x01(?:\x00{0,3}\x01)*')
     sgr = ansi.SGR
+    native = True
+    GRID_LIMIT = 8192
 
     def __init__(self, no_color=None, vsync=False, refresh=None):
         self.no_color = no_color
@@ -143,7 +152,10 @@ class Compositor:
         self._phase = None
         self._spin = SPIN
         self._flush = None
-        self.front = None
+        self._front_list = None
+        self._canvas = None
+        self._grids = {}
+        self._front_native = False
         self.width = 0
         self.height = 0
         self.known = {}
@@ -163,7 +175,10 @@ class Compositor:
         self._monochrome = None
 
     def invalidate(self):
-        self.front = None
+        self._front_list = None
+        self._front_native = False
+        if self._canvas is not None:
+            self._canvas.clear_cache()
 
     @property
     def refresh(self):
@@ -234,7 +249,7 @@ class Compositor:
         return ''.join(out) if len(out) > 1 else ''
 
     def stale(self, width, height):
-        return self.front is None or self.width != width or self.height != height
+        return self._front_list is None or self.width != width or self.height != height
 
     @staticmethod
     def bgstyle(color):
@@ -968,6 +983,75 @@ class Compositor:
         self.stepped[(old, style, plain)] = found
         return found
 
+    @property
+    def front(self):
+        if self._front_native:
+            self._leave_native()
+        return self._front_list
+
+    @front.setter
+    def front(self, value):
+        self._front_list = value
+        self._front_native = False
+
+    def _stepper(self, old, style, plain):
+        if old is None:
+            return self.emit(style, plain)
+        found = self.stepped.get((old, style, plain))
+        return found if found is not None else self.step(old, style, plain)
+
+    def _leave_native(self):
+        if self._front_native:
+            self._front_list = self._canvas.dump_front()
+            self._front_native = False
+
+    def _pack(self, layers):
+        canvas = self._canvas
+        grids = self._grids
+        if len(grids) > self.GRID_LIMIT:
+            for key in list(grids)[:self.GRID_LIMIT // 2]:
+                entry = grids.pop(key)
+                if entry[1] is not None:
+                    canvas.drop_grid(entry[1])
+        packed = []
+        for view, ext, bg, sprites, sc, lit in layers:
+            if lit or self.roll(sc):
+                return None
+            handles = []
+            for x, y, grid in sprites:
+                entry = grids.get(id(grid))
+                if entry is None or entry[0] is not grid:
+                    handle, glass = canvas.compile(grid)
+                    if glass:
+                        canvas.drop_grid(handle)
+                        handle = None
+                    entry = grids[id(grid)] = (grid, handle)
+                if entry[1] is None:
+                    return None
+                handles.append((x, y, entry[1]))
+            packed.append((view, bg, handles))
+        return packed
+
+    def _native_frame(self, items, rects, width, height, regx, regy, outer, autobg, plain):
+        if _nat is None or not self.native or ansi.wrapped():
+            if self._front_native:
+                self._leave_native()
+            return None, None
+        if not any(x0 < x1 and y0 < y1 and x0 < width and x1 > 0 and y0 < height and y1 > 0 for x0, y0, x1, y1 in rects):
+            return '', None
+        layers = list(self.layers(items, width, height, autobg))
+        if self._canvas is None:
+            self._canvas = _nat.Canvas(self._stepper, ansi.CSI, ansi.RESET)
+        packed = self._pack(layers)
+        if packed is None:
+            self._leave_native()
+            return None, layers
+        if not self._front_native:
+            self._canvas.load_front(self._front_list, width, height)
+            self._front_native = True
+        base = self.bgstyle(outer) if outer is not None else ''
+        return self._canvas.compose(rects, packed, regx, regy, base, plain), None
+
     def compose(self, items, active, region, bounds, outer, autobg):
         regx, regy, width, height = region
         plain = ansi.monochrome(self.no_color)
@@ -981,7 +1065,8 @@ class Compositor:
             prefix = self.vacate(self.region, region, bounds)
         self.region = region
         if moved or self.stale(width, height):
-            self.front = [[None] * width for _ in range(height)]
+            self._front_list = [[None] * width for _ in range(height)]
+            self._front_native = False
             self.width = width
             self.height = height
             rects = [(0, 0, width, height)]
@@ -1002,6 +1087,9 @@ class Compositor:
                 self.rotated[sc] = key
             else:
                 del self.rotated[sc]
+        done, layers_now = self._native_frame(items, rects, width, height, regx, regy, outer, autobg, plain)
+        if done is not None:
+            return prefix + done
         spans = {}
         for x0, y0, x1, y1 in rects:
             if x0 < 0:
@@ -1029,7 +1117,7 @@ class Compositor:
         base = (' ', self.bgstyle(outer) if outer is not None else '')
         back = {y: [base] * width for y in spans}
         clear = (' ', base[1])
-        for view, ext, bg, sprites, sc, lit in self.layers(items, width, height, autobg):
+        for view, ext, bg, sprites, sc, lit in (layers_now if layers_now is not None else self.layers(items, width, height, autobg)):
             angle = self.roll(sc)
             if angle and view[0] < view[2] and view[1] < view[3]:
                 ex0, ey0, ex1, ey1 = ext
@@ -1043,6 +1131,7 @@ class Compositor:
                 self.turn(back, local, spans, view, ext, sc, angle, clear)
             else:
                 self.paint(back, spans, view, bg, sprites, sc, lit, base[1], top, bottom, right)
+        front = self.front
         out = []
         style = None
         wrap = ansi.wrap
@@ -1050,7 +1139,7 @@ class Compositor:
         for y in sorted(spans):
             lo, hi = spans[y]
             new = back[y][lo:hi]
-            old = self.front[y][lo:hi]
+            old = front[y][lo:hi]
             if new == old:
                 continue
             mask = bytes(map(ne, new, old))
@@ -1066,7 +1155,7 @@ class Compositor:
                             out.append(found if found is not None else self.step(style, cellstyle, plain))
                         style = cellstyle
                     out.append(''.join([cell[0] for cell in group]))
-                self.front[y][lo + start:lo + end] = new[start:end]
+                front[y][lo + start:lo + end] = new[start:end]
         if not out:
             return prefix
         out.append(wrap(ansi.RESET))
