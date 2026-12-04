@@ -1,3 +1,4 @@
+use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::types::{PyList, PyString, PyTuple};
 
@@ -12,7 +13,35 @@ struct Grid {
     rows: Vec<Row>,
 }
 
-type Layer = ((i64, i64, i64, i64), Option<String>, Vec<(i64, i64, u32)>);
+type Layer = ((i64, i64, i64, i64), Option<String>, Vec<(i64, i64, u32)>, Option<u32>);
+
+struct Rec {
+    ax: f64,
+    ay: f64,
+    w: i64,
+    h: i64,
+    xo: i64,
+    yo: i64,
+    z: i64,
+    handle: Option<u32>,
+    rev: i64,
+    px: i64,
+    py: i64,
+}
+
+struct Store {
+    recs: Vec<Rec>,
+    order: Vec<u32>,
+    order_dirty: bool,
+}
+
+fn screen(a: f64, cam: i64) -> i64 {
+    ((a - cam as f64) + 0.5).floor() as i64
+}
+
+fn rect_of(x: i64, y: i64, xo: i64, yo: i64, w: i64, h: i64) -> (i64, i64, i64, i64) {
+    (x + xo, y - yo, x + xo + w, y - yo + h)
+}
 
 #[pyclass(module = "ttyengine._native")]
 pub struct Canvas {
@@ -25,6 +54,7 @@ pub struct Canvas {
     grids: Vec<Option<Grid>>,
     free: Vec<u32>,
     steps: Map<(u32, u32, bool), String>,
+    stores: Map<u32, Store>,
     stepper: Py<PyAny>,
     csi: String,
     reset: String,
@@ -72,6 +102,7 @@ impl Canvas {
             grids: Vec::new(),
             free: Vec::new(),
             steps: Map::default(),
+            stores: Map::default(),
             stepper,
             csi,
             reset,
@@ -125,6 +156,84 @@ impl Canvas {
             }
         };
         Ok((handle, glass_any))
+    }
+
+
+    fn store_build(&mut self, world: u32, recs: Vec<(f64, f64, i64, i64, i64, i64, i64, Option<u32>, i64, i64, i64)>) {
+        let recs: Vec<Rec> = recs
+            .into_iter()
+            .map(|(ax, ay, w, h, xo, yo, z, handle, rev, px, py)| Rec { ax, ay, w, h, xo, yo, z, handle, rev, px, py })
+            .collect();
+        self.stores.insert(world, Store { recs, order: Vec::new(), order_dirty: true });
+    }
+
+    fn store_drop(&mut self, world: u32) {
+        self.stores.remove(&world);
+    }
+
+    fn store_poll(&self, world: u32, tfs: &Bound<'_, PyList>) -> PyResult<Option<Vec<usize>>> {
+        let store = match self.stores.get(&world) {
+            Some(s) => s,
+            None => return Ok(None),
+        };
+        if tfs.len() != store.recs.len() {
+            return Ok(None);
+        }
+        let mut changed = Vec::new();
+        for (i, t) in tfs.iter().enumerate() {
+            let rev: i64 = t.getattr(intern!(t.py(), "_rev"))?.extract()?;
+            if rev != store.recs[i].rev {
+                changed.push(i);
+            }
+        }
+        Ok(Some(changed))
+    }
+
+    fn store_shift(&mut self, world: u32, camx: i64, camy: i64, xoff: i64, yoff: i64) -> Vec<(i64, i64, i64, i64)> {
+        let mut rects = Vec::new();
+        if let Some(store) = self.stores.get_mut(&world) {
+            for rec in store.recs.iter_mut() {
+                if rec.handle.is_none() {
+                    continue;
+                }
+                let nx = screen(rec.ax, camx);
+                let ny = -screen(rec.ay, camy);
+                if nx == rec.px && ny == rec.py && xoff == rec.xo && yoff == rec.yo {
+                    continue;
+                }
+                rects.push(rect_of(rec.px, rec.py, rec.xo, rec.yo, rec.w, rec.h));
+                rects.push(rect_of(nx, ny, xoff, yoff, rec.w, rec.h));
+                rec.px = nx;
+                rec.py = ny;
+                rec.xo = xoff;
+                rec.yo = yoff;
+            }
+        }
+        rects
+    }
+
+    fn store_get(&self, world: u32, index: usize) -> Option<(i64, i64, i64, i64)> {
+        self.stores.get(&world).and_then(|s| s.recs.get(index)).map(|r| (r.px, r.py, r.xo, r.yo))
+    }
+
+    #[pyo3(signature = (world, index, ax, ay, w, h, xo, yo, z, handle, rev, px, py))]
+    #[allow(clippy::too_many_arguments)]
+    fn store_update(&mut self, world: u32, index: usize, ax: f64, ay: f64, w: i64, h: i64, xo: i64, yo: i64, z: i64, handle: Option<u32>, rev: i64, px: i64, py: i64) {
+        if let Some(store) = self.stores.get_mut(&world) {
+            if let Some(rec) = store.recs.get_mut(index) {
+                if rec.z != z || rec.handle.is_some() != handle.is_some() {
+                    store.order_dirty = true;
+                }
+                *rec = Rec { ax, ay, w, h, xo, yo, z, handle, rev, px, py };
+            }
+        }
+    }
+
+    fn store_dump(&self, world: u32) -> Vec<(i64, i64, i64, i64)> {
+        match self.stores.get(&world) {
+            Some(s) => s.recs.iter().map(|r| (r.px, r.py, r.xo, r.yo)).collect(),
+            None => Vec::new(),
+        }
     }
 
     fn drop_grid(&mut self, handle: u32) {
@@ -239,8 +348,22 @@ impl Canvas {
                 }
             }
         }
-        for (view, bg, sprites) in layers {
+        for (view, bg, mut sprites, world) in layers {
             let (vx0, vy0, vx1, vy1) = view;
+            if let Some(world) = world {
+                if let Some(store) = self.stores.get_mut(&world) {
+                    if store.order_dirty {
+                        let mut idx: Vec<u32> = (0..store.recs.len() as u32).filter(|&i| store.recs[i as usize].handle.is_some()).collect();
+                        idx.sort_by_key(|&i| (store.recs[i as usize].z, i));
+                        store.order = idx;
+                        store.order_dirty = false;
+                    }
+                    for &i in &store.order {
+                        let rec = &store.recs[i as usize];
+                        sprites.push((rec.px + rec.xo, rec.py - rec.yo, rec.handle.unwrap()));
+                    }
+                }
+            }
             if let Some(bg) = bg {
                 let cell = self.cell(" ", &bg);
                 let lo_y = if vy0 > top { vy0 } else { top };

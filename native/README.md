@@ -70,7 +70,7 @@ Python compositor for that frame.
 | Stage | Adds | Expected effect |
 | --- | --- | --- |
 | R1a (done) | native paint and emit for plain frames: coloured text objects, camera, layers; falls back for glass, per-cell lights, rotated camera, tmux | about 2x on render-bound frames; `sync` and `layers` are still Python |
-| R1b | `sync` and `layers` on the Rust side, fed by push notifications | the remaining render cost on those frames |
+| R1b (done for plain scenes) | `sync` and `layers` on the Rust side: a mirror of the per-object state, polled through `_rev`; used when no light is on and nothing is projected, rotated or transparent | pan 7x, moving objects with a following camera 5x |
 | R2 | lights, shading and shadows on the native back buffer | lit scenes join R1 |
 | R3 | alpha, glass and palette blending | transparent objects join |
 | R4 | rotated scenes (`turn`), projection, light halos | the remaining Python renderer paths |
@@ -80,6 +80,39 @@ Python compositor for that frame.
 Expected end state: engine-side frame cost dominated by user Python code. User callbacks and
 per-property Python calls (about 1 us each) stay Python, so "10x" applies to engine work, not to
 a game's own update functions.
+
+## R1b: how `sync` and `layers` use the Rust mirror
+
+Measured after R1a on 500 static objects with a panning camera (1.28 ms per frame): `sync` 58%,
+`layers` 22%, `_pack` 9%, native compose 3%. The remaining cost was Python bookkeeping per
+object per frame, not drawing.
+
+`state()` is plain camera arithmetic when nothing is lit: screen x is
+`int((p[0] + vx - camx + 0.5) // 1)` and screen y is `-int((p[1] + vy - camy + 0.5) // 1)`, and the
+text is `vtext`. So Rust keeps, per transform, `p[0] + vx`, `p[1] + vy`, the compiled grid, its
+size, `z`, the last screen position and the last seen `_rev`, and:
+
+- polls `_rev` natively to find the objects that changed (the same signal the Python loop used,
+  so no new change hooks and no new places that can be forgotten),
+- recomputes every screen position with the same float arithmetic when the camera moves, and
+  returns the old and new rectangles,
+- keeps the sprites in `z` order and hands them to `compose` directly.
+
+Python only runs its per-object code for the objects that changed, then pushes the result.
+
+The mirror is used only when no light is on, nothing is projected, the camera is not rotated,
+ambient is at least 1, the roster and the colours are unchanged, and the world has at least 32
+objects. It is dropped (positions written back into `known`) when any of that stops being true,
+when more than a quarter of the objects changed in one frame, when an object becomes transparent,
+or when the grid cache is evicted. After a drop it waits, with exponential back-off, before it is
+built again, so a scene that keeps flipping does not pay for rebuilding it every frame.
+
+`Compositor._sync_store` repeats the per-object body of `sync` for changed objects. If `sync` is
+edited, edit both.
+
+Bugs this design had and the tests that now cover them: a glass object was silently skipped
+instead of forcing the Python painter, and cache eviction after the layers were built dropped a
+mirror in use. See `tests/test_nativecanvas.py`.
 
 ## Checking a change
 

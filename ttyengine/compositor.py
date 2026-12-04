@@ -138,6 +138,17 @@ except ImportError:
 if os.environ.get('TTYENGINE_PURE'):
     _nat = None
 
+class _Mirror:
+    __slots__ = ('wid', 'key', 'tfs', 'bg', 'glass')
+
+    def __init__(self, wid, key, tfs, bg):
+        self.glass = False
+        self.wid = wid
+        self.key = key
+        self.tfs = tfs
+        self.bg = bg
+
+
 class Compositor:
     runs = re.compile(b'\x01(?:\x00{0,3}\x01)*')
     sgr = ansi.SGR
@@ -156,6 +167,10 @@ class Compositor:
         self._canvas = None
         self._grids = {}
         self._front_native = False
+        self._mirrors = {}
+        self._wids = 0
+        self._cool = {}
+        self._backoff = {}
         self.width = 0
         self.height = 0
         self.known = {}
@@ -175,6 +190,7 @@ class Compositor:
         self._monochrome = None
 
     def invalidate(self):
+        self._unmirror_all()
         self._front_list = None
         self._front_native = False
         if self._canvas is not None:
@@ -540,9 +556,12 @@ class Compositor:
                     layered.pop(sc, None)
                     if before is not None and before[4] != bgcolor:
                         rects.append(self.view(sc, width, height))
-            tfs = sc._roster()[5]
+            roster = sc._roster()
+            tfs = roster[5]
             seen.update(tfs)
             proj = live and sc.projected()
+            if not live and sc in self._mirrors:
+                self._unmirror(sc)
             if live:
                 if proj:
                     sig = self.signature(sc, tfs, env, self.view(sc, width, height))
@@ -559,8 +578,25 @@ class Compositor:
                     del self.projected[sc]
                     rects.append(self.view(sc, width, height))
                     layered.pop(sc, None)
+            fast = False
             if live:
-                for t in tfs:
+                mirror = self._mirrors.get(sc)
+                if mirror is not None:
+                    if (self._store_eligible(sc, live, proj) and mirror.key == roster[0] and mirror.bg == bgcolor
+                            and before is not None and before[4:] == env[4:]):
+                        mirror.tfs = tfs
+                        fast = self._sync_store(sc, mirror, same, camx, camy, xoff, yoff, bgcolor, rects)
+                    if fast:
+                        self._backoff.pop(sc, None)
+                    else:
+                        self._unmirror(sc)
+                        delay = self._backoff.get(sc, 8)
+                        self._cool[sc] = delay
+                        self._backoff[sc] = min(delay * 2, 256)
+                elif self._cool.get(sc):
+                    self._cool[sc] -= 1
+            if live:
+                for t in (() if fast else tfs):
                     if proj and t.projected:
                         continue
                     state = known.get(t)
@@ -653,6 +689,10 @@ class Compositor:
             ext = self.extent(sc, view) if self.roll(sc) else view
             bg = self.bgstyle(sc.bgcolor) if autobg and getattr(w, 'autobg', True) else None
             roster = sc._roster()
+            mirror = self._mirrors.get(sc)
+            if mirror is not None:
+                layers.append((view, ext, bg, mirror, sc, []))
+                continue
             cache = self.layered.get(sc)
             if cache is None or cache[0] != roster[0] or cache[3] != sc.bgcolor:
                 sprites = []
@@ -994,6 +1034,127 @@ class Compositor:
         self._front_list = value
         self._front_native = False
 
+    def _ensure_canvas(self):
+        if self._canvas is None:
+            self._canvas = _nat.Canvas(self._stepper, ansi.CSI, ansi.RESET)
+        return self._canvas
+
+    def _grid_handle(self, grid):
+        entry = self._grids.get(id(grid))
+        if entry is None or entry[0] is not grid:
+            handle, glass = self._canvas.compile(grid)
+            if glass:
+                self._canvas.drop_grid(handle)
+                handle = None
+            entry = self._grids[id(grid)] = (grid, handle)
+        return entry[1]
+
+    def _unmirror(self, sc):
+        mirror = self._mirrors.pop(sc, None)
+        if mirror is None:
+            return
+        canvas = self._canvas
+        known = self.known
+        for t, (px, py, xo, yo) in zip(mirror.tfs, canvas.store_dump(mirror.wid)):
+            state = known.get(t)
+            if state is not None:
+                state[0] = (px, py, state[0][2], xo, yo)
+        canvas.store_drop(mirror.wid)
+        self.layered.pop(sc, None)
+
+    def _unmirror_all(self):
+        for sc in list(self._mirrors):
+            self._unmirror(sc)
+
+    def _mirror_rec(self, mirror, t, state):
+        p = t._p
+        text = state[0][2]
+        handle = self._grid_handle(state[2]) if text else None
+        if text and handle is None:
+            mirror.glass = True
+        return (p[0] + t.vx, p[1] + t.vy, state[3], len(state[2]), state[0][3], state[0][4],
+                state[5], handle, state[4], state[0][0], state[0][1])
+
+    def _mirror_build(self, sc, roster):
+        known = self.known
+        tfs = roster[5]
+        if len(tfs) < 32:
+            return
+        self._wids += 1
+        mirror = _Mirror(self._wids, roster[0], tfs, sc.bgcolor)
+        recs = []
+        for t in tfs:
+            state = known.get(t)
+            if state is None or not state[0][2]:
+                recs.append((0.0, 0.0, 0, 0, 0, 0, state[5] if state is not None else 0, None, t._rev, 0, 0))
+            elif state[4] != t._rev:
+                self._canvas.store_drop(mirror.wid)
+                return
+            else:
+                recs.append(self._mirror_rec(mirror, t, state))
+        if mirror.glass:
+            return
+        self._canvas.store_build(mirror.wid, recs)
+        self._mirrors[sc] = mirror
+
+    def _store_eligible(self, sc, live, proj):
+        return (_nat is not None and self.native and live and not proj and not any(l.on for l in sc.lights)
+                and sc.ambient >= 1 and not self.roll(sc) and not ansi.wrapped())
+
+    def _sync_store(self, sc, mirror, same, camx, camy, xoff, yoff, bgcolor, rects):
+        canvas = self._canvas
+        tfs = mirror.tfs
+        changed = canvas.store_poll(mirror.wid, tfs)
+        if changed is None or len(changed) * 4 > len(tfs):
+            return False
+        if not same:
+            rects.extend(canvas.store_shift(mirror.wid, camx, camy, xoff, yoff))
+        known = self.known
+        wid = mirror.wid
+        for idx in changed:
+            t = tfs[idx]
+            state = known.get(t)
+            if state is None:
+                if not t.rtext:
+                    canvas.store_update(wid, idx, 0.0, 0.0, 0, 0, 0, 0, 0, None, t._rev, 0, 0)
+                    continue
+                state = known[t] = [(0, 0, '', 0, 0), None, [], 0, -1, 0]
+            else:
+                px, py, pxo, pyo = canvas.store_get(wid, idx)
+                state[0] = (px, py, state[0][2], pxo, pyo)
+                if not t.rtext and not state[0][2]:
+                    canvas.store_update(wid, idx, 0.0, 0.0, 0, 0, 0, 0, state[5], None, t._rev, 0, 0)
+                    continue
+            current = t.state(camx, camy, xoff, yoff)
+            state[4] = t._rev
+            previous = state[0]
+            z = t.z
+            if z != state[5]:
+                state[5] = z
+                if previous[2]:
+                    x, y, _, xo, yo = previous
+                    rects.append((x + xo, y - yo, x + xo + state[3], y - yo + len(state[2])))
+            if previous != current:
+                if previous[2]:
+                    x, y, _, xo, yo = previous
+                    rects.append((x + xo, y - yo, x + xo + state[3], y - yo + len(state[2])))
+                if current[2]:
+                    key = (current[2], t.renderspaces, bgcolor)
+                    if state[1] != key:
+                        state[1] = key
+                        state[2] = self.parse(sc, current[2], t.renderspaces)
+                        state[3] = max(row[0] for row in state[2])
+                    x, y, _, xo, yo = current
+                    rects.append((x + xo, y - yo, x + xo + state[3], y - yo + len(state[2])))
+                state[0] = current
+            elif current[2] and state[1] != (current[2], t.renderspaces, bgcolor):
+                key = (current[2], t.renderspaces, bgcolor)
+                state[1] = key
+                state[2] = self.parse(sc, current[2], t.renderspaces)
+                state[3] = max(row[0] for row in state[2])
+            canvas.store_update(wid, idx, *self._mirror_rec(mirror, t, state))
+        return True
+
     def _stepper(self, old, style, plain):
         if old is None:
             return self.emit(style, plain)
@@ -1008,28 +1169,22 @@ class Compositor:
     def _pack(self, layers):
         canvas = self._canvas
         grids = self._grids
-        if len(grids) > self.GRID_LIMIT:
-            for key in list(grids)[:self.GRID_LIMIT // 2]:
-                entry = grids.pop(key)
-                if entry[1] is not None:
-                    canvas.drop_grid(entry[1])
         packed = []
         for view, ext, bg, sprites, sc, lit in layers:
             if lit or self.roll(sc):
                 return None
+            if isinstance(sprites, _Mirror):
+                if sprites.glass:
+                    return None
+                packed.append((view, bg, [], sprites.wid))
+                continue
             handles = []
             for x, y, grid in sprites:
-                entry = grids.get(id(grid))
-                if entry is None or entry[0] is not grid:
-                    handle, glass = canvas.compile(grid)
-                    if glass:
-                        canvas.drop_grid(handle)
-                        handle = None
-                    entry = grids[id(grid)] = (grid, handle)
-                if entry[1] is None:
+                handle = self._grid_handle(grid)
+                if handle is None:
                     return None
-                handles.append((x, y, entry[1]))
-            packed.append((view, bg, handles))
+                handles.append((x, y, handle))
+            packed.append((view, bg, handles, None))
         return packed
 
     def _native_frame(self, items, rects, width, height, regx, regy, outer, autobg, plain):
@@ -1039,13 +1194,26 @@ class Compositor:
             return None, None
         if not any(x0 < x1 and y0 < y1 and x0 < width and x1 > 0 and y0 < height and y1 > 0 for x0, y0, x1, y1 in rects):
             return '', None
+        self._ensure_canvas()
+        if len(self._grids) > self.GRID_LIMIT:
+            self._unmirror_all()
+            grids = self._grids
+            for key in list(grids)[:self.GRID_LIMIT // 2]:
+                entry = grids.pop(key)
+                if entry[1] is not None:
+                    self._canvas.drop_grid(entry[1])
         layers = list(self.layers(items, width, height, autobg))
-        if self._canvas is None:
-            self._canvas = _nat.Canvas(self._stepper, ansi.CSI, ansi.RESET)
         packed = self._pack(layers)
         if packed is None:
             self._leave_native()
+            if self._mirrors:
+                self._unmirror_all()
+                layers = list(self.layers(items, width, height, autobg))
             return None, layers
+        for view, ext, bg, sprites, sc, lit in layers:
+            if (sc not in self._mirrors and not self._cool.get(sc) and not isinstance(sprites, _Mirror)
+                    and sc in self.envs and self._store_eligible(sc, True, sc.projected())):
+                self._mirror_build(sc, sc._roster())
         if not self._front_native:
             self._canvas.load_front(self._front_list, width, height)
             self._front_native = True

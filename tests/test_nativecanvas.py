@@ -95,6 +95,145 @@ class CanvasParityTests(unittest.TestCase):
         finally:
             compositor_mod.Compositor.GRID_LIMIT = saved
 
+    def test_store_is_engaged_and_matches_for_every_property(self):
+        props = [
+            ("text", lambda r: r.choice(TEXTS)),
+            ("z", lambda r: r.randint(-3, 3)),
+            ("show", lambda r: r.random() < 0.7),
+            ("rotation", lambda r: r.choice([0, 15, 45, 90])),
+            ("renderspaces", lambda r: r.random() < 0.5),
+            ("fg", lambda r: r.choice(["red", "green", None])),
+            ("bg", lambda r: r.choice(["blue", None])),
+            ("aspect", lambda r: r.choice([0.5, 1.0])),
+            ("x", lambda r: r.randint(-45, 45)),
+            ("y", lambda r: r.randint(-18, 18)),
+        ]
+        engaged = 0
+        for seed in range(6):
+            rng_a, rng_b = random.Random(500 + seed), random.Random(500 + seed)
+            pair = []
+            for native, rng in ((True, rng_a), (False, rng_b)):
+                sc = build(native)
+                objs = populate(sc, rng, 80)
+                pair.append((sc, objs, rng))
+            for frame in range(45):
+                outputs = []
+                for sc, objs, rng in pair:
+                    sc.camx += rng.choice([-1, 0, 1])
+                    sc.camy += rng.choice([0, 0, 1])
+                    for o in rng.sample(objs, 4):
+                        name, make = rng.choice(props)
+                        setattr(o.transform, name, make(rng))
+                    if frame % 10 == 4 and len(objs) > 40:
+                        objs.pop(rng.randrange(len(objs))).discard()
+                    outputs.append(sc.render())
+                    sc.tick(True)
+                self.assertEqual(outputs[0], outputs[1], "seed %d frame %d" % (seed, frame))
+                if pair[0][0].compositor._mirrors:
+                    engaged += 1
+        self.assertGreater(engaged, 40)
+
+    def test_store_survives_lights_and_ambient_changes(self):
+        for seed in range(4):
+            rng_a, rng_b = random.Random(600 + seed), random.Random(600 + seed)
+            pair = []
+            for native, rng in ((True, rng_a), (False, rng_b)):
+                sc = build(native)
+                objs = populate(sc, rng, 70)
+                lamp = sc.obj().create("*", 5, 5, dynamic=False, solid=False, light={"radius": 12})
+                pair.append((sc, objs, lamp, rng))
+            for frame in range(40):
+                outputs = []
+                for sc, objs, lamp, rng in pair:
+                    sc.camx += rng.choice([-1, 1])
+                    if frame % 9 == 3:
+                        lamp.light.on = not lamp.light.on
+                    if frame % 13 == 6:
+                        sc.ambient = rng.choice([1, 0.6])
+                    for o in rng.sample(objs, 3):
+                        o.transform.x += rng.choice([-2, 2])
+                    outputs.append(sc.render())
+                    sc.tick(True)
+                self.assertEqual(outputs[0], outputs[1], "seed %d frame %d" % (seed, frame))
+
+    def pair_with_store(self, seed, count=60):
+        pair = []
+        for native in (True, False):
+            rng = random.Random(seed)
+            sc = build(native)
+            objs = populate(sc, rng, count)
+            pair.append((sc, objs, rng))
+        for _ in range(6):
+            for sc, objs, rng in pair:
+                sc.camx += 1
+                objs[0].transform.x += 1
+                sc.render()
+                sc.tick(True)
+        return pair
+
+    def compare_frames(self, pair, frames, mutate=None):
+        for frame in range(frames):
+            outputs = []
+            for sc, objs, rng in pair:
+                sc.camx += 1
+                if mutate is not None:
+                    mutate(sc, objs, frame)
+                outputs.append(sc.render())
+                sc.tick(True)
+            self.assertEqual(outputs[0], outputs[1], "frame %d" % frame)
+
+    def test_object_turning_transparent_while_the_store_is_active(self):
+        pair = self.pair_with_store(700)
+        self.assertTrue(pair[0][0].compositor._mirrors)
+
+        def mutate(sc, objs, frame):
+            objs[3].transform.alpha = 0.5 if frame in (1, 2, 3) else None
+
+        self.compare_frames(pair, 8, mutate)
+
+    def test_switched_off_light_does_not_change_output(self):
+        pair = []
+        for native in (True, False):
+            rng = random.Random(710)
+            sc = build(native)
+            objs = populate(sc, rng, 60)
+            lamp = sc.obj().create("*", 3, 3, dynamic=False, solid=False, light={"radius": 12})
+            lamp.light.on = False
+            pair.append((sc, objs, lamp))
+        for frame in range(24):
+            outputs = []
+            for sc, objs, lamp in pair:
+                sc.camx += 1
+                objs[2].transform.x += 1
+                if frame in (8, 9):
+                    lamp.light.on = True
+                if frame == 10:
+                    lamp.light.on = False
+                outputs.append(sc.render())
+                sc.tick(True)
+            self.assertEqual(outputs[0], outputs[1], "frame %d" % frame)
+
+    def test_store_gives_way_when_most_objects_change(self):
+        pair = self.pair_with_store(720)
+
+        def mutate(sc, objs, frame):
+            if frame % 3 == 0:
+                for o in objs:
+                    o.transform.x += 1
+
+        self.compare_frames(pair, 12, mutate)
+
+    def test_store_handles_objects_added_and_removed(self):
+        pair = self.pair_with_store(730)
+
+        def mutate(sc, objs, frame):
+            if frame % 3 == 1:
+                objs.append(sc.obj().create("##", frame, 0, dynamic=False, solid=False))
+            if frame % 4 == 2 and len(objs) > 40:
+                objs.pop(5).discard()
+
+        self.compare_frames(pair, 14, mutate)
+
     def test_native_frames_are_really_used(self):
         sc = build(True)
         populate(sc, random.Random(1), 30)

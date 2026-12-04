@@ -40,6 +40,7 @@
 - Faster start-up: `__version__` is looked up on first access, and `inspect` and `zipfile` are imported only when a callback signature or a figlet font is needed, which cuts about a third off the import time.
 - New opt-in `scene.rotation_quantum` (degrees, default 0 = off and unchanged). When set, spinning physics bodies accumulate their rotation and commit it in multiples of this angle, which skips rotation work on frames that would change less than one step and lets the rotation cache hit more often. The rotation never drifts: it stays within one quantum of the exact value.
 - Faster compositing with identical output: when the native core is built, painting sprites and building the changed-cell escape sequences run in Rust on interned cells, and each sprite grid is compiled once and reused. Frames that need transparency, per-cell lights, a rotated camera or tmux passthrough use the unchanged Python compositor. `Compositor.native = False` switches it off for one compositor.
+- Faster compositing when most objects are idle: with the native core built, the compositor keeps a Rust mirror of each world's per-object state, finds changed objects by polling `_rev`, and recomputes screen positions natively when the camera moves, so a camera pan costs no Python per object. It is used only when no light is on and nothing is projected, rotated or transparent; otherwise the existing compositor runs unchanged and output is identical.
 
 ## 0.2.4
 
