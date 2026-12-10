@@ -71,7 +71,7 @@ Python compositor for that frame.
 | --- | --- | --- |
 | R1a (done) | native paint and emit for plain frames: coloured text objects, camera, layers; falls back for glass, per-cell lights, rotated camera, tmux | about 2x on render-bound frames; `sync` and `layers` are still Python |
 | R1b (done for plain scenes) | `sync` and `layers` on the Rust side: a mirror of the per-object state, polled through `_rev`; used when no light is on and nothing is projected, rotated or transparent | pan 7x, moving objects with a following camera 5x |
-| R2 (partly done) | lit scenes: the mirror now works while lights are on, as long as none of them glows; an object's lit-text cache is keyed only on the lights that can reach it | static lights: following camera 3-4x; moving torch 2.75x. Shading itself (`shade`, `_shadowed`) and glow halos are still Python |
+| R2 (partly done) | lit scenes: the mirror now works while lights are on, as long as none of them glows; an object's lit-text cache is keyed only on the lights that can reach it | static lights: following camera 3-4x; moving torch 2.75x, then another 1.2-1.4x from reach boxes. Shading itself (`shade`, `_shadowed`) and glow halos are still Python |
 | R3 | alpha, glass and palette blending | transparent objects join |
 | R4 | rotated scenes (`turn`), projection, light halos | the remaining Python renderer paths |
 | R5 | rotation rasterizer and visual state owned by Rust | removes the rotation cost for spinning bodies |
@@ -127,6 +127,13 @@ mirror in use. See `tests/test_nativecanvas.py`.
   exact test afterwards. A light moving far away no longer recomputes every object.
 - Glowing lights draw halos in `layers()`, which the mirror bypasses, so the mirror is not used
   while any light glows.
+- The mirror survives light changes. It remembers each light's `(id, _version, reach box)`; when
+  that differs, `store_lit` returns the objects whose text rectangle touches an old or new box of a
+  changed light, and only those go back through `state()`, plus whatever changed by `_rev`. The box
+  itself is compared, not only the version, because `vx`/`vy` writes can move a light's origin
+  without bumping it. It falls back when lights are reordered or more than half the objects are hit.
+- A light whose `affect` rule is anything but a single object keeps the mirror off: a callable, tag
+  or list can change its answer without any version changing.
 - Not done: `shade` and `_shadowed` still run in Python for every object near a moving light.
   Moving them to Rust needs the light's occupancy maps on the Rust side, which are rebuilt whenever
   a caster moves, so the conversion cost has to be measured against the saving first.

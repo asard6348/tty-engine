@@ -139,10 +139,12 @@ if os.environ.get('TTYENGINE_PURE'):
     _nat = None
 
 class _Mirror:
-    __slots__ = ('wid', 'key', 'tfs', 'bg', 'glass')
+    __slots__ = ('wid', 'key', 'tfs', 'bg', 'glass', 'lights', 'lit')
 
     def __init__(self, wid, key, tfs, bg):
         self.glass = False
+        self.lights = ()
+        self.lit = False
         self.wid = wid
         self.key = key
         self.tfs = tfs
@@ -583,7 +585,7 @@ class Compositor:
                 mirror = self._mirrors.get(sc)
                 if mirror is not None:
                     if (self._store_eligible(sc, live, proj) and mirror.key == roster[0] and mirror.bg == bgcolor
-                            and before is not None and before[4:] == env[4:]):
+                            and before is not None and before[4:7] == env[4:7]):
                         mirror.tfs = tfs
                         fast = self._sync_store(sc, mirror, same, camx, camy, xoff, yoff, bgcolor, rects)
                     if fast:
@@ -1073,7 +1075,41 @@ class Compositor:
         if text and handle is None:
             mirror.glass = True
         return (p[0] + t.vx, p[1] + t.vy, state[3], len(state[2]), state[0][3], state[0][4],
-                state[5], handle, state[4], state[0][0], state[0][1])
+                state[5], handle, state[4], state[0][0], state[0][1], self._lit_extent(t) if mirror.lit else (-1, 0))
+
+    @staticmethod
+    def _lit_extent(t):
+        text = t.vtext if t.show else ''
+        if not text:
+            return -1, 0
+        cached = t._litsize
+        if cached is not None and cached[0] is text:
+            return cached[1], cached[2]
+        lines = text.split('\n')
+        return 2 * max(map(len, lines)), len(lines)
+
+    @staticmethod
+    def _light_boxes(sc):
+        found = []
+        for light in sc.lights:
+            if not light.on:
+                continue
+            if light._occ is None:
+                light._prepare()
+            lx, ly = light._origin
+            span = light._radius + light._length / 2
+            reach = span / light.t.aspect + 1
+            found.append((id(light), light._version, (lx - reach, lx + reach, ly - span - 1, ly + span + 1)))
+        return tuple(found)
+
+    @staticmethod
+    def _light_damage(before, after):
+        old = {entry[0]: entry for entry in before}
+        new = {entry[0]: entry for entry in after}
+        if [entry[0] for entry in before if entry[0] in new] != [entry[0] for entry in after if entry[0] in old]:
+            return None
+        return ([entry[2] for entry in before if new.get(entry[0]) != entry]
+                + [entry[2] for entry in after if old.get(entry[0]) != entry])
 
     def _mirror_build(self, sc, roster):
         known = self.known
@@ -1082,11 +1118,12 @@ class Compositor:
             return
         self._wids += 1
         mirror = _Mirror(self._wids, roster[0], tfs, sc.bgcolor)
+        mirror.lit = bool(sc.lights)
         recs = []
         for t in tfs:
             state = known.get(t)
             if state is None or not state[0][2]:
-                recs.append((0.0, 0.0, 0, 0, 0, 0, state[5] if state is not None else 0, None, t._rev, 0, 0))
+                recs.append((0.0, 0.0, 0, 0, 0, 0, state[5] if state is not None else 0, None, t._rev, 0, 0, (-1, 0)))
             elif state[4] != t._rev:
                 self._canvas.store_drop(mirror.wid)
                 return
@@ -1094,11 +1131,13 @@ class Compositor:
                 recs.append(self._mirror_rec(mirror, t, state))
         if mirror.glass:
             return
+        mirror.lights = self._light_boxes(sc)
         self._canvas.store_build(mirror.wid, recs)
         self._mirrors[sc] = mirror
 
     def _store_eligible(self, sc, live, proj):
         return (_nat is not None and self.native and live and not proj and not any(l.glowing() for l in sc.lights)
+                and all(not l.on or l._affect is None or hasattr(l._affect, 'transform') for l in sc.lights)
                 and not self.roll(sc) and not ansi.wrapped())
 
     def _sync_store(self, sc, mirror, same, camx, camy, xoff, yoff, bgcolor, rects):
@@ -1108,6 +1147,18 @@ class Compositor:
         if changed is None or len(changed) * 4 > len(tfs):
             return False
         if not same:
+            lights = self._light_boxes(sc)
+            if lights and not mirror.lit:
+                return False
+            if lights != mirror.lights:
+                damage = self._light_damage(mirror.lights, lights)
+                if damage is None:
+                    return False
+                mirror.lights = lights
+                if damage:
+                    changed = sorted(set(changed).union(canvas.store_lit(mirror.wid, damage)))
+                    if len(changed) * 2 > len(tfs):
+                        return False
             rects.extend(canvas.store_shift(mirror.wid, camx, camy, xoff, yoff))
         known = self.known
         wid = mirror.wid
@@ -1116,14 +1167,14 @@ class Compositor:
             state = known.get(t)
             if state is None:
                 if not t.rtext:
-                    canvas.store_update(wid, idx, 0.0, 0.0, 0, 0, 0, 0, 0, None, t._rev, 0, 0)
+                    canvas.store_update(wid, idx, 0.0, 0.0, 0, 0, 0, 0, 0, None, t._rev, 0, 0, -1, 0)
                     continue
                 state = known[t] = [(0, 0, '', 0, 0), None, [], 0, -1, 0]
             else:
                 px, py, pxo, pyo = canvas.store_get(wid, idx)
                 state[0] = (px, py, state[0][2], pxo, pyo)
                 if not t.rtext and not state[0][2]:
-                    canvas.store_update(wid, idx, 0.0, 0.0, 0, 0, 0, 0, state[5], None, t._rev, 0, 0)
+                    canvas.store_update(wid, idx, 0.0, 0.0, 0, 0, 0, 0, state[5], None, t._rev, 0, 0, -1, 0)
                     continue
             current = t.state(camx, camy, xoff, yoff)
             state[4] = t._rev
@@ -1152,7 +1203,8 @@ class Compositor:
                 state[1] = key
                 state[2] = self.parse(sc, current[2], t.renderspaces)
                 state[3] = max(row[0] for row in state[2])
-            canvas.store_update(wid, idx, *self._mirror_rec(mirror, t, state))
+            rec = self._mirror_rec(mirror, t, state)
+            canvas.store_update(wid, idx, *rec[:-1], *rec[-1])
         return True
 
     def _stepper(self, old, style, plain):

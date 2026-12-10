@@ -248,6 +248,100 @@ class CanvasParityTests(unittest.TestCase):
         sc.render()
         self.assertFalse(comp._front_native)
 
+    def lit_pair(self, seed, frames, count=110, affect=False):
+        pair = []
+        for native in (True, False):
+            rng = random.Random(seed)
+            sc = build(native)
+            sc.ambient = 0.3
+            objs = [
+                sc.obj().create(rng.choice(TEXTS), rng.randint(-45, 45), rng.randint(-18, 18), dynamic=False, solid=rng.random() < 0.2)
+                for _ in range(count)
+            ]
+            lamps = [
+                sc.obj().create("*", x, 0, dynamic=False, solid=False, light={"radius": 7, "color": color})
+                for x, color in ((-25, "red"), (20, "green"))
+            ]
+            if affect:
+                flag = {"on": True}
+                lamps[0].light.affect = lambda o, flag=flag: flag["on"]
+                lamps[1].light.affect = objs[0]
+            else:
+                flag = None
+            pair.append((sc, objs, lamps, rng, flag))
+        engaged = moved = 0
+        for frame in range(frames):
+            outputs = []
+            for sc, objs, lamps, rng, flag in pair:
+                kind = rng.randrange(12)
+                lamp = rng.choice(lamps)
+                if kind < 4:
+                    lamp.transform.x += rng.choice([-7, -2, -1, 1, 2, 7])
+                    lamp.transform.y += rng.choice([-2, 0, 0, 2])
+                elif kind == 4:
+                    lamp.light.radius = rng.choice([3, 7, 12])
+                elif kind == 5:
+                    lamp.light.on = not lamp.light.on
+                elif kind == 6:
+                    for o in rng.sample([o for o in objs if o.physics is not None and o.physics.solid], 4):
+                        o.transform.x += rng.choice([-2, 2])
+                elif kind == 7:
+                    for o in rng.sample(objs, 3):
+                        o.transform.show = not o.transform.show
+                elif kind == 8:
+                    for o in rng.sample(objs, 3):
+                        o.transform.text = rng.choice(TEXTS)
+                elif kind == 9 and frame % 3 == 0:
+                    lamp.transform.vx = rng.choice([-9, 0, 9])
+                elif kind == 10 and frame % 4 == 0:
+                    if len(lamps) > 2:
+                        lamps.pop().discard()
+                    else:
+                        lamps.append(sc.obj().create("*", rng.randint(-30, 30), 5, dynamic=False, solid=False, light={"radius": 8}))
+                if flag is not None and frame % 25 == 20:
+                    flag["on"] = not flag["on"]
+                if rng.random() < 0.7:
+                    sc.camx += rng.choice([-1, 1])
+                outputs.append(sc.render())
+                sc.tick(True)
+            self.assertEqual(outputs[0], outputs[1], "seed %d frame %d" % (seed, frame))
+            if pair[0][0].compositor._mirrors:
+                engaged += 1
+                moved += kind < 4
+        return engaged, moved
+
+    def test_store_stays_active_and_exact_while_lights_change(self):
+        engaged = moved = 0
+        for seed in range(10):
+            a, b = self.lit_pair(800 + seed, 120)
+            engaged += a
+            moved += b
+        self.assertGreater(engaged, 700)
+        self.assertGreater(moved, 200)
+
+    def test_changing_affect_rules_stay_exact(self):
+        for seed in range(4):
+            self.lit_pair(900 + seed, 90, affect=True)
+
+    def test_lights_restored_to_an_unlit_store(self):
+        pair = []
+        for native in (True, False):
+            rng = random.Random(950)
+            sc = build(native)
+            objs = populate(sc, rng, 60)
+            sc.obj().create("*", 0, 0, dynamic=False, solid=False, light={"radius": 10, "color": "red"})
+            sc.saved, sc.lights = sc.lights, []
+            pair.append((sc, objs, rng))
+
+        def move(sc, objs, frame):
+            objs[0].transform.x += 1
+
+        self.compare_frames(pair, 12, move)
+        self.assertTrue(pair[0][0].compositor._mirrors)
+        for sc, objs, rng in pair:
+            sc.lights = sc.saved
+        self.compare_frames(pair, 12, move)
+
 
 if __name__ == "__main__":
     unittest.main()

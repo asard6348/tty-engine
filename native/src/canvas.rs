@@ -3,6 +3,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyList, PyString, PyTuple};
 
 use crate::hash::Map;
+use crate::shape::py_round;
 
 struct Row {
     width: i64,
@@ -27,6 +28,8 @@ struct Rec {
     rev: i64,
     px: i64,
     py: i64,
+    cols: i64,
+    lines: i64,
 }
 
 struct Store {
@@ -159,10 +162,10 @@ impl Canvas {
     }
 
 
-    fn store_build(&mut self, world: u32, recs: Vec<(f64, f64, i64, i64, i64, i64, i64, Option<u32>, i64, i64, i64)>) {
+    fn store_build(&mut self, world: u32, recs: Vec<(f64, f64, i64, i64, i64, i64, i64, Option<u32>, i64, i64, i64, (i64, i64))>) {
         let recs: Vec<Rec> = recs
             .into_iter()
-            .map(|(ax, ay, w, h, xo, yo, z, handle, rev, px, py)| Rec { ax, ay, w, h, xo, yo, z, handle, rev, px, py })
+            .map(|(ax, ay, w, h, xo, yo, z, handle, rev, px, py, (cols, lines))| Rec { ax, ay, w, h, xo, yo, z, handle, rev, px, py, cols, lines })
             .collect();
         self.stores.insert(world, Store { recs, order: Vec::new(), order_dirty: true });
     }
@@ -212,19 +215,38 @@ impl Canvas {
         rects
     }
 
+    fn store_lit(&self, world: u32, boxes: Vec<(f64, f64, f64, f64)>) -> Vec<usize> {
+        let mut found = Vec::new();
+        if let Some(store) = self.stores.get(&world) {
+            for (i, rec) in store.recs.iter().enumerate() {
+                if rec.cols < 0 {
+                    continue;
+                }
+                let left = py_round(rec.ax);
+                let top = py_round(rec.ay);
+                let right = left + rec.cols as f64;
+                let bottom = top - rec.lines as f64;
+                if boxes.iter().any(|&(x0, x1, y0, y1)| !(right < x0 || left > x1 || top < y0 || bottom > y1)) {
+                    found.push(i);
+                }
+            }
+        }
+        found
+    }
+
     fn store_get(&self, world: u32, index: usize) -> Option<(i64, i64, i64, i64)> {
         self.stores.get(&world).and_then(|s| s.recs.get(index)).map(|r| (r.px, r.py, r.xo, r.yo))
     }
 
-    #[pyo3(signature = (world, index, ax, ay, w, h, xo, yo, z, handle, rev, px, py))]
+    #[pyo3(signature = (world, index, ax, ay, w, h, xo, yo, z, handle, rev, px, py, cols, lines))]
     #[allow(clippy::too_many_arguments)]
-    fn store_update(&mut self, world: u32, index: usize, ax: f64, ay: f64, w: i64, h: i64, xo: i64, yo: i64, z: i64, handle: Option<u32>, rev: i64, px: i64, py: i64) {
+    fn store_update(&mut self, world: u32, index: usize, ax: f64, ay: f64, w: i64, h: i64, xo: i64, yo: i64, z: i64, handle: Option<u32>, rev: i64, px: i64, py: i64, cols: i64, lines: i64) {
         if let Some(store) = self.stores.get_mut(&world) {
             if let Some(rec) = store.recs.get_mut(index) {
                 if rec.z != z || rec.handle.is_some() != handle.is_some() {
                     store.order_dirty = true;
                 }
-                *rec = Rec { ax, ay, w, h, xo, yo, z, handle, rev, px, py };
+                *rec = Rec { ax, ay, w, h, xo, yo, z, handle, rev, px, py, cols, lines };
             }
         }
     }

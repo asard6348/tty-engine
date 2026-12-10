@@ -43,6 +43,9 @@
 - Faster compositing when most objects are idle: with the native core built, the compositor keeps a Rust mirror of each world's per-object state, finds changed objects by polling `_rev`, and recomputes screen positions natively when the camera moves, so a camera pan costs no Python per object. It is used only when no light is on and nothing is projected, rotated or transparent; otherwise the existing compositor runs unchanged and output is identical.
 - Faster lit scenes with identical output: the compositor's mirror also works while lights are on (it still steps aside for glowing lights), an object's lit-text cache is keyed only on the lights that can reach it so a moving light no longer recomputes distant objects, and `Scene.projected()` no longer iterates an empty weak set on every call.
 - CI now runs the tests against the installed package and fails if the native core is missing. Before this, the test run imported the source tree, so the native code was never tested.
+- Fixed the native contact normal differing from pure Python in the last digit on macOS (Apple silicon), where the compiler merged `sin` and `cos` into one differently rounded call.
+- Faster moving lights with identical output: when a light changes, the native core now picks out the objects it can reach and only those are recomputed, instead of every object.
+- Fixed stale lighting with the native core when a light's `affect` rule (callable, tag or list) changed its answer without the light itself changing.
 
 ## 0.2.4
 

@@ -124,7 +124,7 @@ pub fn fit_rows(
         let floor = if minor > 1e-9 { minor } else { 1e-9 };
         if major > 3.0 * floor {
             let angle = 0.5 * (2.0 * sxy).atan2(sxx - syy);
-            let (mut nx, mut ny) = (-angle.sin(), angle.cos());
+            let (mut nx, mut ny) = (-std::hint::black_box(angle).sin(), angle.cos());
             if nx * gx + ny * gy < 0.0 {
                 nx = -nx;
                 ny = -ny;
