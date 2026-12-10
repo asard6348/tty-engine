@@ -85,6 +85,7 @@ class transform(_change_callback, _lerpable, _keyed):
         self.obj = obj
         self.scene = obj.scene
         self._litkey = None
+        self._litsize = None
         self._lit = ''
         self.show = kwargs.get('show', True)
         self.renderspaces = kwargs.get('renderspaces', False)
@@ -2343,6 +2344,39 @@ class transform(_change_callback, _lerpable, _keyed):
             return memo[5]
         return tuple((id(l), l._version) for l in memo[3] if l._affects(self.obj))
 
+    def _active_lights(self):
+        sc = self.scene
+        memo = sc.__dict__.get('_lights_memo')
+        if memo is None or memo[0] != _LIGHT_REV[0] or memo[1] is not sc.lights or memo[2] != len(sc.lights):
+            self._lights_key()
+            memo = sc._lights_memo
+        if memo[4]:
+            return memo[3]
+        return [l for l in memo[3] if l._affects(self.obj)]
+
+    def _lights_near(self, text):
+        active = self._active_lights()
+        if not active:
+            return ()
+        cached = self._litsize
+        if cached is None or cached[0] is not text:
+            lines = text.split('\n')
+            cached = self._litsize = (text, 2 * max(len(line) for line in lines), len(lines))
+        ox, oy = self._origin()
+        right = ox + cached[1]
+        bottom = oy - cached[2]
+        near = []
+        for l in active:
+            if l._occ is None:
+                l._prepare()
+            lx, ly = l._origin
+            span = l._radius + l._length / 2
+            reach = span / l.t.aspect + 1
+            if right < lx - reach or ox > lx + reach or oy < ly - span - 1 or bottom > ly + span + 1:
+                continue
+            near.append((id(l), l._version))
+        return tuple(near)
+
     def _shown(self):
         self._stylecheck()
         text = self.vtext
@@ -2350,7 +2384,7 @@ class transform(_change_callback, _lerpable, _keyed):
         if not text or (not sc.lights and sc.ambient >= 1):
             return text
         from .light import light
-        lights = self._lights_key()
+        lights = self._lights_near(text)
         key = (text, self._origin(), sc.ambient, sc.bgcolor, sc.fgcolor, lights, tuple(self._p[2:]) if sc.projected() else ())
         if self._litkey != key:
             self._litkey = key

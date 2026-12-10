@@ -71,7 +71,7 @@ Python compositor for that frame.
 | --- | --- | --- |
 | R1a (done) | native paint and emit for plain frames: coloured text objects, camera, layers; falls back for glass, per-cell lights, rotated camera, tmux | about 2x on render-bound frames; `sync` and `layers` are still Python |
 | R1b (done for plain scenes) | `sync` and `layers` on the Rust side: a mirror of the per-object state, polled through `_rev`; used when no light is on and nothing is projected, rotated or transparent | pan 7x, moving objects with a following camera 5x |
-| R2 | lights, shading and shadows on the native back buffer | lit scenes join R1 |
+| R2 (partly done) | lit scenes: the mirror now works while lights are on, as long as none of them glows; an object's lit-text cache is keyed only on the lights that can reach it | static lights: following camera 3-4x; moving torch 2.75x. Shading itself (`shade`, `_shadowed`) and glow halos are still Python |
 | R3 | alpha, glass and palette blending | transparent objects join |
 | R4 | rotated scenes (`turn`), projection, light halos | the remaining Python renderer paths |
 | R5 | rotation rasterizer and visual state owned by Rust | removes the rotation cost for spinning bodies |
@@ -113,6 +113,23 @@ edited, edit both.
 Bugs this design had and the tests that now cover them: a glass object was silently skipped
 instead of forcing the Python painter, and cache eviction after the layers were built dropped a
 mirror in use. See `tests/test_nativecanvas.py`.
+
+## R2: what the lit-scene changes rely on
+
+- The lit text of an object is a function of its world position, the ambient level, the colours
+  and the lights that can reach it, never of the camera. Every change to a light, or to the objects
+  that cast its shadows, bumps that light's `_version` in `light.step()`, which is part of the
+  environment tuple the compositor already compares. So while the environment is unchanged, an
+  idle object's text is unchanged and the mirror stays valid with lights on.
+- `transform._lights_near` limits the lit-text cache key to the lights whose reach box could touch
+  the object. The box is deliberately generous (the whole text rectangle, two cells per character),
+  so it can include a light that does not reach but never omits one that does; `shade` applies the
+  exact test afterwards. A light moving far away no longer recomputes every object.
+- Glowing lights draw halos in `layers()`, which the mirror bypasses, so the mirror is not used
+  while any light glows.
+- Not done: `shade` and `_shadowed` still run in Python for every object near a moving light.
+  Moving them to Rust needs the light's occupancy maps on the Rust side, which are rebuilt whenever
+  a caster moves, so the conversion cost has to be measured against the saving first.
 
 ## Checking a change
 

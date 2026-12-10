@@ -902,7 +902,10 @@ class Scene:
             self._fire(self._oncamcb, 'fogcolor', old)
 
     def projected(self):
-        return bool(self._perspective or self._camturn or self._renderdistance or self._fog or any([t._turns for t in self._spun]))
+        if self._perspective or self._camturn or self._renderdistance or self._fog:
+            return True
+        spun = self._spun
+        return bool(spun) and any([t._turns for t in spun])
 
     def _planes(self):
         found = [(0, 1, math.cos(math.radians(self._camrotation)), math.sin(math.radians(self._camrotation)))] if self._camrotation else []

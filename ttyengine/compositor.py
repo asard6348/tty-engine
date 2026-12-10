@@ -1098,8 +1098,8 @@ class Compositor:
         self._mirrors[sc] = mirror
 
     def _store_eligible(self, sc, live, proj):
-        return (_nat is not None and self.native and live and not proj and not any(l.on for l in sc.lights)
-                and sc.ambient >= 1 and not self.roll(sc) and not ansi.wrapped())
+        return (_nat is not None and self.native and live and not proj and not any(l.glowing() for l in sc.lights)
+                and not self.roll(sc) and not ansi.wrapped())
 
     def _sync_store(self, sc, mirror, same, camx, camy, xoff, yoff, bgcolor, rects):
         canvas = self._canvas
