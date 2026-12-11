@@ -139,10 +139,9 @@ if os.environ.get('TTYENGINE_PURE'):
     _nat = None
 
 class _Mirror:
-    __slots__ = ('wid', 'key', 'tfs', 'bg', 'glass', 'lights', 'lit')
+    __slots__ = ('wid', 'key', 'tfs', 'bg', 'lights', 'lit')
 
     def __init__(self, wid, key, tfs, bg):
-        self.glass = False
         self.lights = ()
         self.lit = False
         self.wid = wid
@@ -183,6 +182,8 @@ class Compositor:
         self.bgfound = {}
         self.palettes = {}
         self.glasses = {}
+        self.grounds = {}
+        self._grounded = 0
         self.emitted = {}
         self.stepped = {}
         self.coloring = {}
@@ -1038,17 +1039,13 @@ class Compositor:
 
     def _ensure_canvas(self):
         if self._canvas is None:
-            self._canvas = _nat.Canvas(self._stepper, ansi.CSI, ansi.RESET)
+            self._canvas = _nat.Canvas(self._stepper, self._ground, self._veil, ansi.CSI, ansi.RESET)
         return self._canvas
 
     def _grid_handle(self, grid):
         entry = self._grids.get(id(grid))
         if entry is None or entry[0] is not grid:
-            handle, glass = self._canvas.compile(grid)
-            if glass:
-                self._canvas.drop_grid(handle)
-                handle = None
-            entry = self._grids[id(grid)] = (grid, handle)
+            entry = self._grids[id(grid)] = (grid, self._canvas.compile(grid))
         return entry[1]
 
     def _unmirror(self, sc):
@@ -1072,8 +1069,6 @@ class Compositor:
         p = t._p
         text = state[0][2]
         handle = self._grid_handle(state[2]) if text else None
-        if text and handle is None:
-            mirror.glass = True
         return (p[0] + t.vx, p[1] + t.vy, state[3], len(state[2]), state[0][3], state[0][4],
                 state[5], handle, state[4], state[0][0], state[0][1], self._lit_extent(t) if mirror.lit else (-1, 0))
 
@@ -1129,8 +1124,6 @@ class Compositor:
                 return
             else:
                 recs.append(self._mirror_rec(mirror, t, state))
-        if mirror.glass:
-            return
         mirror.lights = self._light_boxes(sc)
         self._canvas.store_build(mirror.wid, recs)
         self._mirrors[sc] = mirror
@@ -1213,6 +1206,19 @@ class Compositor:
         found = self.stepped.get((old, style, plain))
         return found if found is not None else self.step(old, style, plain)
 
+    def _ground(self, scene):
+        key = (tuple(scene.bgcolor), tuple(scene.fgcolor))
+        found = self.grounds.get(key)
+        if found is None:
+            if len(self.grounds) > 4096:
+                self.grounds.clear()
+            self._grounded += 1
+            found = self.grounds[key] = self._grounded
+        return found
+
+    def _veil(self, scene, under, style, char, active):
+        return self.glass(scene, (under, style), char, active)[0]
+
     def _leave_native(self):
         if self._front_native:
             self._front_list = self._canvas.dump_front()
@@ -1226,17 +1232,9 @@ class Compositor:
             if lit or self.roll(sc):
                 return None
             if isinstance(sprites, _Mirror):
-                if sprites.glass:
-                    return None
-                packed.append((view, bg, [], sprites.wid))
+                packed.append((view, bg, [], sprites.wid, sc))
                 continue
-            handles = []
-            for x, y, grid in sprites:
-                handle = self._grid_handle(grid)
-                if handle is None:
-                    return None
-                handles.append((x, y, handle))
-            packed.append((view, bg, handles, None))
+            packed.append((view, bg, [(x, y, self._grid_handle(grid)) for x, y, grid in sprites], None, sc))
         return packed
 
     def _native_frame(self, items, rects, width, height, regx, regy, outer, autobg, plain):
@@ -1252,8 +1250,7 @@ class Compositor:
             grids = self._grids
             for key in list(grids)[:self.GRID_LIMIT // 2]:
                 entry = grids.pop(key)
-                if entry[1] is not None:
-                    self._canvas.drop_grid(entry[1])
+                self._canvas.drop_grid(entry[1])
         layers = list(self.layers(items, width, height, autobg))
         packed = self._pack(layers)
         if packed is None:

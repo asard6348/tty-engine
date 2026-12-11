@@ -1,4 +1,5 @@
 import math
+import os
 from .. import ansi
 from .. import axes as _ax
 from .shared import _wrap, _ALPHAS, _BGCODE, _FGCODE, _rebake, _unbake
@@ -7,6 +8,14 @@ from .transform import transform, _SHADOW_VERSION, _LIGHT_REV
 from .force import _matches
 
 _STYLES = {}
+
+try:
+    from .. import _native as _nat
+except ImportError:
+    _nat = None
+if os.environ.get('TTYENGINE_PURE'):
+    _nat = None
+_SHADER = []
 
 def _style_parts(style):
     fa, back, ba = _ALPHAS(style) if style else (None, False, None)
@@ -21,6 +30,19 @@ def _style_parts(style):
         _STYLES.clear()
     _STYLES[style] = parts
     return parts
+
+def _shade_parts(style, t):
+    parts = _STYLES.get(style)
+    if parts is None:
+        parts = _style_parts(style)
+    fa, back, ba, fgfound, fgtext, bgfound, base = parts
+    return (fa is not None or ba is not None, fgfound, fgtext, bgfound, base,
+            bool(style) and t._has_background(style))
+
+def _shader():
+    if not _SHADER:
+        _SHADER.append(_nat.Shader(math.hypot, _shade_parts, ansi.CSI))
+    return _SHADER[0]
 
 class light(_lerpable, _keyed):
     _angles = frozenset(('direction',))
@@ -43,6 +65,7 @@ class light(_lerpable, _keyed):
         self._version = 0
         self._sig = None
         self._occ = None
+        self._held = None
         self._thin = {}
         self._boxes = []
         self._deep = None
@@ -578,6 +601,24 @@ class light(_lerpable, _keyed):
                 amount *= 1 - self._shadowalpha * blocked
         return amount
 
+    def _packed(self):
+        if self._occ is None:
+            self._prepare()
+        held = self._held
+        origin = self._origin
+        if held is not None and held[0] is self._occ and held[1] == origin and held[2] == self._version:
+            return held[3]
+        normal = self._facing() if self._length or self._focus else (0.0, 1.0)
+        data = _nat.LightData(self._occ, self._thin, self._boxes,
+                              (origin[0], origin[1], self.t.aspect),
+                              (self._radius, self._alpha, self._falloff),
+                              (self._shadows, self._shadowalpha, self._selfshadow, id(self.obj)),
+                              (self._cone, self.t.rotation + self._direction, self._focus, self._length,
+                               normal[0], normal[1]),
+                              (self._mix, self._color))
+        self._held = (self._occ, origin, self._version, data)
+        return data
+
     def glowing(self):
         return self._glow and self._on
 
@@ -711,6 +752,13 @@ class light(_lerpable, _keyed):
         t = obj.transform
         pixels = t.parse_pixels(text)
         ox, oy = t._origin()
+        if _nat is not None and place is None and pixels and not scene.projected() and scene.compositor.native:
+            found = _shader().shade(pixels, t, ox, oy, id(obj), [l._packed() for l in lights],
+                                    ambient, tuple(scene.bgcolor), tuple(scene.fgcolor))
+            if found is False:
+                return text
+            if found is not None:
+                return t.build_rows(*found)
         if lights and pixels and place is None:
             cols = [k[0] for k in pixels]
             rows = [k[1] for k in pixels]

@@ -71,7 +71,7 @@ Python compositor for that frame.
 | --- | --- | --- |
 | R1a (done) | native paint and emit for plain frames: coloured text objects, camera, layers; falls back for glass, per-cell lights, rotated camera, tmux | about 2x on render-bound frames; `sync` and `layers` are still Python |
 | R1b (done for plain scenes) | `sync` and `layers` on the Rust side: a mirror of the per-object state, polled through `_rev`; used when no light is on and nothing is projected, rotated or transparent | pan 7x, moving objects with a following camera 5x |
-| R2 (partly done) | lit scenes: the mirror now works while lights are on, as long as none of them glows; an object's lit-text cache is keyed only on the lights that can reach it | static lights: following camera 3-4x; moving torch 2.75x, then another 1.2-1.4x from reach boxes. Shading itself (`shade`, `_shadowed`) and glow halos are still Python |
+| R2 (partly done) | lit scenes: the mirror now works while lights are on, as long as none of them glows; an object's lit-text cache is keyed only on the lights that can reach it | static lights: following camera 3-4x; moving torch 2.75x, then another 1.2-1.4x from reach boxes. Native `shade` then made moving lights another 1.4-1.8x faster; glow halos are still Python |
 | R3 | alpha, glass and palette blending | transparent objects join |
 | R4 | rotated scenes (`turn`), projection, light halos | the remaining Python renderer paths |
 | R5 | rotation rasterizer and visual state owned by Rust | removes the rotation cost for spinning bodies |
@@ -134,9 +134,29 @@ mirror in use. See `tests/test_nativecanvas.py`.
   without bumping it. It falls back when lights are reordered or more than half the objects are hit.
 - A light whose `affect` rule is anything but a single object keeps the mirror off: a callable, tag
   or list can change its answer without any version changing.
-- Not done: `shade` and `_shadowed` still run in Python for every object near a moving light.
-  Moving them to Rust needs the light's occupancy maps on the Rust side, which are rebuilt whenever
-  a caster moves, so the conversion cost has to be measured against the saving first.
+- The per-cell part of `shade`, including `_shadowed`, is `shade.rs`. A `LightData` copies one
+  light's settings and occupancy maps and is rebuilt only when `_occ`, the origin or `_version`
+  changes, so the maps are converted once per light per change, not once per object.
+- It returns "fall back" before doing anything observable for alpha styles and for colours that are
+  not three numbers. Projected scenes and rotated faces never reach it. `Compositor.native = False`
+  switches it off too.
+- Distances go through Python's own `math.hypot` (its result differs from libm in the last bit),
+  cached by offset.
+- Still Python around it: choosing lights per object (`_active_lights`, `_affects`), `_prepare`,
+  `parse_pixels`, `build_rows` and parsing the lit string again in the compositor.
+
+## Rotation rasterizer
+
+`raster.rs` does `layout`, both `render` calls and `build_rows` for one `transform.rotate` miss.
+Python parses each distinct text once with `parse_pixels`; the `RotateSource` that results is cached
+in `transform._SOURCES`, so a rotation passes only the matrices. Matrices are still computed by
+`_matrices` in Python (see the macOS `sincos` problem). `round6` reproduces `round(x, 6)`.
+
+Python still does the work when the transform fades or recolours (`_keeps_layout`), when `htext`
+differs from `rtext`, for a non-finite matrix or an aspect outside 0.01 to 100, and for shapes whose
+rotated box exceeds 2^20 cells. `_vrotate` and `_rotmaps` are Python only.
+
+Measured: 3-7x per uncached rotation; mixed physics scenes 15-26% faster per frame.
 
 ## Checking a change
 

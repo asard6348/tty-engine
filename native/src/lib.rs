@@ -4,6 +4,8 @@ use pyo3::exceptions::PyValueError;
 use pyo3::{PyTraverseError, PyVisit};
 
 mod canvas;
+mod shade;
+mod raster;
 mod hash;
 mod kernels;
 mod shape;
@@ -277,6 +279,11 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Grid>()?;
     m.add_class::<world::World>()?;
     m.add_class::<canvas::Canvas>()?;
+    m.add_class::<shade::LightData>()?;
+    m.add_class::<shade::Shader>()?;
+    m.add_class::<raster::RotateSource>()?;
+    m.add_function(wrap_pyfunction!(raster::rotate_rows, m)?)?;
+    m.add_function(wrap_pyfunction!(raster::round_places, m)?)?;
     m.add_function(wrap_pyfunction!(fit_rows, m)?)?;
     m.add_function(wrap_pyfunction!(contact_normal, m)?)?;
     m.add_function(wrap_pyfunction!(mtv, m)?)?;

@@ -1,6 +1,7 @@
 import functools
 import itertools
 import math
+import os
 import threading
 from .. import ansi
 from .. import axes as _ax
@@ -11,7 +12,16 @@ from ..ascii_styler import alphamark
 from .shared import _ALPHAS, _BGCODE, _NEIGHBOURS4, _NEIGHBOURS8, _NEIGHBOURS_HALF, _SGR, _argslen, _check_shadow, _contact_normal_cells, _contact_point_cells, _easing, _footprint, _mtv_cells, _styleprop
 from .inherit import _change_callback, _keyed, _lerpable
 
+try:
+    from .. import _native as _nat
+except ImportError:
+    _nat = None
+if os.environ.get('TTYENGINE_PURE'):
+    _nat = None
+
 _SHIFT = 1.5
+_SOURCES = {}
+_SOURCE_LIMIT = 2048
 _ROTATIONS = {}
 _rotation_lock = threading.Lock()
 _MEMO_FIELDS = ('_plain_layout', '_text', '_rotmap', '_rotsize', '_rotorigin', 'vtext', '_ptext', '_pvx', '_pvy', '_pkey')
@@ -1121,6 +1131,71 @@ class transform(_change_callback, _lerpable, _keyed):
             if self._memo_use(key, angle_degrees):
                 return
 
+        if _nat is None or not self._rotate_native(angle_degrees):
+            self._rotate_python(angle_degrees)
+        self.__dict__['_parse_pixels_key'] = None
+        self.__dict__['_parse_pixels_val'] = None
+
+        if key is not None:
+            self._memo_put(key)
+        self._rev += 1
+        self.vx = self._rotorigin[0]
+        self.vy = -self._rotorigin[1]
+
+    def _native_source(self, text):
+        key = (self.scene.recomp, text)
+        found = _SOURCES.get(key, False)
+        if found is False:
+            styles = {}
+            cells = [(ci, ri, char, styles.setdefault(style, len(styles)))
+                     for (ci, ri), (char, style) in self.parse_pixels(text).items()]
+            try:
+                found = _nat.RotateSource(cells, [(style, bool(style) and self._has_background(style)) for style in styles], ansi.RESET)
+            except (TypeError, ValueError, OverflowError):
+                found = None
+            if len(_SOURCES) >= _SOURCE_LIMIT:
+                _SOURCES.clear()
+            _SOURCES[key] = found
+        return found
+
+    def _rotate_native(self, angle_degrees):
+        plain = self._rtext
+        crows = plain.splitlines()
+        if not crows or self._htext != plain or self._keeps_layout():
+            return False
+        source = self._native_source(plain)
+        shown = source if self._vrtext == plain else self._native_source(self._vrtext)
+        if source is None or shown is None:
+            return False
+        matrices = self._matrices(angle_degrees)
+        if not (0.01 <= self.aspect <= 100 and all(map(math.isfinite, matrices))):
+            return False
+        ident = self._flip is None and angle_degrees % 360 == 0
+        found = _nat.rotate_rows(source, shown, matrices, self.aspect, ident)
+        if found is None:
+            return False
+        seen, text, cx, cy, min_x, min_y = found
+        d = self.__dict__
+        d['_plain_layout'] = None
+        d['_rotangle'] = angle_degrees
+        d['vtext'] = seen
+        d['_rotmap'] = (cx, cy, min_x, min_y, self.aspect) + matrices[4:]
+        d['_rotsize'] = (max(len(r) for r in crows), len(crows))
+        d['_rotorigin'] = (min_x, min_y)
+        d['_text'] = text
+        d['_rotcells_v'] = {}
+        d['_rotsrc_v'] = {}
+        d['_rotmaps_ok'] = False
+        d['_xlen_cache'] = None
+        d['_ylen_cache'] = None
+        d['_ptext'] = text
+        d['_pvx'] = min_x
+        d['_pvy'] = -min_y
+        d['_pkey'] = None
+        return True
+
+    def _rotate_python(self, angle_degrees):
+        d = self.__dict__
         layout, render = self._rotator(angle_degrees)
         plain = self._rtext
         crows = plain.splitlines()
@@ -1145,14 +1220,6 @@ class transform(_change_callback, _lerpable, _keyed):
         d['_xlen_cache'] = None
         d['_ylen_cache'] = None
         self._protate(angle_degrees, layout, render)
-        self.__dict__['_parse_pixels_key'] = None
-        self.__dict__['_parse_pixels_val'] = None
-
-        if key is not None:
-            self._memo_put(key)
-        self._rev += 1
-        self.vx = self._rotorigin[0]
-        self.vy = -self._rotorigin[1]
 
     def _protate(self, angle_degrees, layout, render):
         d = self.__dict__

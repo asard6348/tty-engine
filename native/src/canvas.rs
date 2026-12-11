@@ -1,4 +1,6 @@
+use pyo3::gc::{PyTraverseError, PyVisit};
 use pyo3::intern;
+use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyList, PyString, PyTuple};
 
@@ -8,13 +10,16 @@ use crate::shape::py_round;
 struct Row {
     width: i64,
     runs: Vec<(i64, Vec<u64>)>,
+    glass: Vec<(i64, Vec<u64>)>,
 }
 
 struct Grid {
     rows: Vec<Row>,
 }
 
-type Layer = ((i64, i64, i64, i64), Option<String>, Vec<(i64, i64, u32)>, Option<u32>);
+type Layer = ((i64, i64, i64, i64), Option<String>, Vec<(i64, i64, u32)>, Option<u32>, Py<PyAny>);
+
+const VEIL_LIMIT: usize = 100_000;
 
 struct Rec {
     ax: f64,
@@ -58,7 +63,10 @@ pub struct Canvas {
     free: Vec<u32>,
     steps: Map<(u32, u32, bool), String>,
     stores: Map<u32, Store>,
-    stepper: Py<PyAny>,
+    veils: Map<(u64, u64, u64), u64>,
+    stepper: Option<Py<PyAny>>,
+    ground: Option<Py<PyAny>>,
+    veil: Option<Py<PyAny>>,
     csi: String,
     reset: String,
 }
@@ -85,16 +93,158 @@ impl Canvas {
         }
         let old_text: Option<&str> = if old == 0 { None } else { Some(self.styles[(old - 1) as usize].as_str()) };
         let new_text = self.styles[(new - 1) as usize].as_str();
-        let result: String = self.stepper.call1(py, (old_text, new_text, plain))?.extract(py)?;
+        let stepper = self.stepper.as_ref().ok_or_else(|| PyRuntimeError::new_err("canvas was cleared"))?;
+        let result: String = stepper.call1(py, (old_text, new_text, plain))?.extract(py)?;
         self.steps.insert((old, new, plain), result.clone());
         Ok(result)
+    }
+
+    fn veiled(&mut self, py: Python<'_>, scene: &Py<PyAny>, token: u64, under: u64, glass: u64) -> PyResult<u64> {
+        if let Some(&found) = self.veils.get(&(token, under, glass)) {
+            return Ok(found);
+        }
+        let made: Option<(String, String)> = {
+            let veil = self.veil.as_ref().ok_or_else(|| PyRuntimeError::new_err("canvas was cleared"))?;
+            let under_char = char::from_u32((under & 0xffff_ffff) as u32).unwrap_or(' ').to_string();
+            let glass_char = char::from_u32((glass & 0xffff_ffff) as u32).unwrap_or(' ').to_string();
+            let under_style = self.styles[((under >> 32) - 1) as usize].as_str();
+            let active = self.styles[((glass >> 32) - 1) as usize].as_str();
+            veil.call1(py, (scene, under_char, under_style, glass_char, active))?.extract(py)?
+        };
+        let found = made.map_or(0, |(ch, style)| self.cell(&ch, &style));
+        if self.veils.len() >= VEIL_LIMIT {
+            self.veils.clear();
+        }
+        self.veils.insert((token, under, glass), found);
+        Ok(found)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn paint(
+        &mut self,
+        py: Python<'_>,
+        grids: &[Option<Grid>],
+        layers: Vec<Layer>,
+        spans: &[Option<(i64, i64)>],
+        top: i64,
+        bottom: i64,
+        right: i64,
+    ) -> PyResult<()> {
+        let width = self.width;
+        for (view, bg, mut sprites, world, scene) in layers {
+            let (vx0, vy0, vx1, vy1) = view;
+            let mut token: Option<u64> = None;
+            if let Some(world) = world {
+                if let Some(store) = self.stores.get_mut(&world) {
+                    if store.order_dirty {
+                        let mut idx: Vec<u32> = (0..store.recs.len() as u32).filter(|&i| store.recs[i as usize].handle.is_some()).collect();
+                        idx.sort_by_key(|&i| (store.recs[i as usize].z, i));
+                        store.order = idx;
+                        store.order_dirty = false;
+                    }
+                    for &i in &store.order {
+                        let rec = &store.recs[i as usize];
+                        sprites.push((rec.px + rec.xo, rec.py - rec.yo, rec.handle.unwrap()));
+                    }
+                }
+            }
+            if let Some(bg) = bg {
+                let cell = self.cell(" ", &bg);
+                let lo_y = if vy0 > top { vy0 } else { top };
+                let hi_y = if vy1 < bottom { vy1 } else { bottom };
+                for y in lo_y..hi_y {
+                    if let Some(span) = spans[y as usize] {
+                        let a = if vx0 > span.0 { vx0 } else { span.0 };
+                        let b = if vx1 < span.1 { vx1 } else { span.1 };
+                        for x in a..b {
+                            self.back[y as usize * width + x as usize] = cell;
+                        }
+                    }
+                }
+            }
+            for (x, y, handle) in sprites {
+                let grid = match grids.get(handle as usize).and_then(|g| g.as_ref()) {
+                    Some(g) => g,
+                    None => continue,
+                };
+                if y >= bottom || y + grid.rows.len() as i64 <= top || x >= right {
+                    continue;
+                }
+                for (i, row) in grid.rows.iter().enumerate() {
+                    let ry = y + i as i64;
+                    if ry < vy0 || ry >= vy1 {
+                        continue;
+                    }
+                    let span = match spans[ry as usize] {
+                        Some(s) => s,
+                        None => continue,
+                    };
+                    let mut a = span.0;
+                    if vx0 > a {
+                        a = vx0;
+                    }
+                    if x > a {
+                        a = x;
+                    }
+                    let mut b = span.1;
+                    if vx1 < b {
+                        b = vx1;
+                    }
+                    let edge = x + row.width;
+                    if edge < b {
+                        b = edge;
+                    }
+                    if a >= b {
+                        continue;
+                    }
+                    let line = ry as usize * width;
+                    for (offset, cells) in &row.runs {
+                        let start = x + offset;
+                        let s = if start > a { start } else { a };
+                        let end = start + cells.len() as i64;
+                        let e = if end < b { end } else { b };
+                        if s < e {
+                            let from = (s - start) as usize;
+                            let to = (e - start) as usize;
+                            self.back[line + s as usize..line + e as usize].copy_from_slice(&cells[from..to]);
+                        }
+                    }
+                    for (offset, cells) in &row.glass {
+                        let start = x + offset;
+                        let s = if start > a { start } else { a };
+                        let end = start + cells.len() as i64;
+                        let e = if end < b { end } else { b };
+                        if s >= e {
+                            continue;
+                        }
+                        let token = match token {
+                            Some(t) => t,
+                            None => {
+                                let ground = self.ground.as_ref().ok_or_else(|| PyRuntimeError::new_err("canvas was cleared"))?;
+                                let t: u64 = ground.call1(py, (&scene,))?.extract(py)?;
+                                token = Some(t);
+                                t
+                            }
+                        };
+                        for xx in s..e {
+                            let at = line + xx as usize;
+                            let made = self.veiled(py, &scene, token, self.back[at], cells[(xx - start) as usize])?;
+                            if made != 0 {
+                                self.back[at] = made;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 }
 
 #[pymethods]
 impl Canvas {
     #[new]
-    fn new(stepper: Py<PyAny>, csi: String, reset: String) -> Self {
+    fn new(stepper: Py<PyAny>, ground: Py<PyAny>, veil: Py<PyAny>, csi: String, reset: String) -> Self {
         Canvas {
             width: 0,
             height: 0,
@@ -106,26 +256,56 @@ impl Canvas {
             free: Vec::new(),
             steps: Map::default(),
             stores: Map::default(),
-            stepper,
+            veils: Map::default(),
+            stepper: Some(stepper),
+            ground: Some(ground),
+            veil: Some(veil),
             csi,
             reset,
         }
     }
 
-    fn clear_cache(&mut self) {
-        self.steps.clear();
+    fn __traverse__(&self, visit: PyVisit<'_>) -> Result<(), PyTraverseError> {
+        visit.call(&self.stepper)?;
+        visit.call(&self.ground)?;
+        visit.call(&self.veil)
     }
 
-    fn compile(&mut self, grid: &Bound<'_, PyAny>) -> PyResult<(u32, bool)> {
+    fn __clear__(&mut self) {
+        self.stepper = None;
+        self.ground = None;
+        self.veil = None;
+    }
+
+    fn clear_cache(&mut self) {
+        self.steps.clear();
+        self.veils.clear();
+    }
+
+    fn compile(&mut self, grid: &Bound<'_, PyAny>) -> PyResult<u32> {
         let mut rows = Vec::new();
-        let mut glass_any = false;
         for row in grid.iter()? {
             let row = row?;
             let tuple = row.downcast::<PyTuple>()?;
             let width: i64 = tuple.get_item(0)?.extract()?;
             let runs = tuple.get_item(1)?;
-            if tuple.get_item(2)?.len()? > 0 {
-                glass_any = true;
+            let mut glass = Vec::new();
+            for run in tuple.get_item(2)?.iter()? {
+                let run = run?;
+                let pair = run.downcast::<PyTuple>()?;
+                let offset: i64 = pair.get_item(0)?.extract()?;
+                let cells = pair.get_item(1)?;
+                let mut ids = Vec::with_capacity(cells.len()?);
+                for cell in cells.iter()? {
+                    let cell = cell?;
+                    let parts = cell.downcast::<PyTuple>()?;
+                    let ch = parts.get_item(0)?;
+                    let active = parts.get_item(1)?;
+                    let ch = ch.downcast::<PyString>()?.to_cow()?;
+                    let active = active.downcast::<PyString>()?.to_cow()?;
+                    ids.push(self.cell(&ch, &active));
+                }
+                glass.push((offset, ids));
             }
             let mut compiled = Vec::new();
             for run in runs.iter()? {
@@ -145,7 +325,7 @@ impl Canvas {
                 }
                 compiled.push((offset, ids));
             }
-            rows.push(Row { width, runs: compiled });
+            rows.push(Row { width, runs: compiled, glass });
         }
         let grid = Grid { rows };
         let handle = match self.free.pop() {
@@ -158,7 +338,7 @@ impl Canvas {
                 (self.grids.len() - 1) as u32
             }
         };
-        Ok((handle, glass_any))
+        Ok(handle)
     }
 
 
@@ -370,86 +550,11 @@ impl Canvas {
                 }
             }
         }
-        for (view, bg, mut sprites, world) in layers {
-            let (vx0, vy0, vx1, vy1) = view;
-            if let Some(world) = world {
-                if let Some(store) = self.stores.get_mut(&world) {
-                    if store.order_dirty {
-                        let mut idx: Vec<u32> = (0..store.recs.len() as u32).filter(|&i| store.recs[i as usize].handle.is_some()).collect();
-                        idx.sort_by_key(|&i| (store.recs[i as usize].z, i));
-                        store.order = idx;
-                        store.order_dirty = false;
-                    }
-                    for &i in &store.order {
-                        let rec = &store.recs[i as usize];
-                        sprites.push((rec.px + rec.xo, rec.py - rec.yo, rec.handle.unwrap()));
-                    }
-                }
-            }
-            if let Some(bg) = bg {
-                let cell = self.cell(" ", &bg);
-                let lo_y = if vy0 > top { vy0 } else { top };
-                let hi_y = if vy1 < bottom { vy1 } else { bottom };
-                for y in lo_y..hi_y {
-                    if let Some(span) = spans[y as usize] {
-                        let a = if vx0 > span.0 { vx0 } else { span.0 };
-                        let b = if vx1 < span.1 { vx1 } else { span.1 };
-                        for x in a..b {
-                            self.back[y as usize * width + x as usize] = cell;
-                        }
-                    }
-                }
-            }
-            for (x, y, handle) in sprites {
-                let grid = match self.grids.get(handle as usize).and_then(|g| g.as_ref()) {
-                    Some(g) => g,
-                    None => continue,
-                };
-                if y >= bottom || y + grid.rows.len() as i64 <= top || x >= right {
-                    continue;
-                }
-                for (i, row) in grid.rows.iter().enumerate() {
-                    let ry = y + i as i64;
-                    if ry < vy0 || ry >= vy1 {
-                        continue;
-                    }
-                    let span = match spans[ry as usize] {
-                        Some(s) => s,
-                        None => continue,
-                    };
-                    let mut a = span.0;
-                    if vx0 > a {
-                        a = vx0;
-                    }
-                    if x > a {
-                        a = x;
-                    }
-                    let mut b = span.1;
-                    if vx1 < b {
-                        b = vx1;
-                    }
-                    let edge = x + row.width;
-                    if edge < b {
-                        b = edge;
-                    }
-                    if a >= b {
-                        continue;
-                    }
-                    let line = ry as usize * width;
-                    for (offset, cells) in &row.runs {
-                        let start = x + offset;
-                        let s = if start > a { start } else { a };
-                        let end = start + cells.len() as i64;
-                        let e = if end < b { end } else { b };
-                        if s < e {
-                            let from = (s - start) as usize;
-                            let to = (e - start) as usize;
-                            self.back[line + s as usize..line + e as usize].copy_from_slice(&cells[from..to]);
-                        }
-                    }
-                }
-            }
-        }
+        let grids = std::mem::take(&mut self.grids);
+        let painted = self.paint(py, &grids, layers, &spans, top, bottom, right);
+        self.grids = grids;
+        painted?;
+        let width = self.width;
         let mut out = String::new();
         let mut style: u32 = 0;
         for y in top..bottom {
