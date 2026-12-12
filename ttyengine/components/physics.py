@@ -2,6 +2,7 @@ import math
 import os
 import re
 from itertools import repeat
+from operator import attrgetter as _attrgetter
 from .. import axes as _ax
 from ..projection import spin
 from .shared import _RELIEF, _argslen, _closure_refs, _contact_normal_cells, _contact_point_cells, _impure, _mtv_cells, _offsets, _spread
@@ -78,6 +79,7 @@ class physics(_change_callback, _lerpable, _keyed):
                 g for g in other._ghosts
                 if g is not discarded and not (getattr(g, '__closure__', None) and _closure_refs(g, discarded))
             ]
+            p._nat_note()
 
     def __init__(self, obj, **kwargs):
         self.obj = obj
@@ -134,6 +136,8 @@ class physics(_change_callback, _lerpable, _keyed):
                 self._dirty(attr)
         self.t.onchange(dirty)
         self._ncbs = (dirty,)
+        self.__dict__['_onlisten'] = self._nat_note
+        self.t.__dict__['_onlisten'] = self._nat_note
         self._nok = False
         sc = self.scene
         if _nat_mod is not None:
@@ -203,6 +207,12 @@ class physics(_change_callback, _lerpable, _keyed):
     @mass.setter
     def mass(self, value):
         self._mass = max(1, value) if isinstance(value, (int, float)) else value
+        self._nat_note()
+
+    def _nat_note(self):
+        nd = self.__dict__.get('_nd')
+        if nd is not None and not _APPLY[0]:
+            nd.add(self)
 
     @property
     def gravity(self):
@@ -558,6 +568,7 @@ class physics(_change_callback, _lerpable, _keyed):
                     self._touch_callbacks.remove(wrapped)
         wrapped._pure = not once and getattr(callback, '_pure', False) and (when is None or getattr(when, '_pure', False))
         self._touch_callbacks.append(wrapped)
+        self._nat_note()
         return callback
 
     def offtouch(self, callback):
@@ -565,10 +576,12 @@ class physics(_change_callback, _lerpable, _keyed):
             cb for cb in self._touch_callbacks if cb.__closure__ and
             cb.__closure__[0].cell_contents is not callback
         ]
+        self._nat_note()
 
     def ghost(self, other):
         if not any(g is other for g in self.obj._ghosts):
             self.obj._ghosts.append(other)
+        self._nat_note()
 
     def unghost(self, other):
         pairs = [(self.obj, other)]
@@ -582,6 +595,7 @@ class physics(_change_callback, _lerpable, _keyed):
             kept = [g for g in owner._ghosts if g is not partner]
             if len(kept) != len(owner._ghosts):
                 owner._ghosts[:] = kept
+                owner.physics._nat_note() if getattr(owner, 'physics', None) is not None else None
                 removed = True
         return removed
 
@@ -1721,13 +1735,30 @@ def _nat_refresh(sc, w):
 def _nat_begin(sc):
     if '_nat_world' not in sc.__dict__:
         return
-    sc._nat_stale = True
+    stamp = (sc.gravity, sc.drag, sc.precision, sc.bouncethreshold, sc._roster()[0], len(sc.solids), id(sc.solids))
+    if stamp != sc.__dict__.get('_nat_stamp'):
+        sc._nat_stamp = stamp
+        sc._nat_stale = True
     sc._nat_live = True
 
 
 def _nat_end(sc):
     if '_nat_world' in sc.__dict__:
         sc._nat_live = False
+
+
+def _watched(name):
+    key = '_' + name
+    def fset(self, value):
+        self.__dict__[key] = value
+        nd = self.__dict__.get('_nd')
+        if nd is not None and not _APPLY[0]:
+            nd.add(self)
+    return property(_attrgetter(key), fset)
+
+
+for _name in ('phantom', 'dynamic', 'slope', 'bounciness', 'friction', 'bouncethreshold'):
+    setattr(physics, _name, _watched(_name))
 
 
 def _extra_velocity(i):

@@ -69,13 +69,13 @@ Python compositor for that frame.
 
 | Stage | Adds | Expected effect |
 | --- | --- | --- |
-| R1a (done) | native paint and emit for plain frames: coloured text objects, camera, layers; falls back for glass, per-cell lights, rotated camera, tmux | about 2x on render-bound frames; `sync` and `layers` are still Python |
-| R1b (done for plain scenes) | `sync` and `layers` on the Rust side: a mirror of the per-object state, polled through `_rev`; used when no light is on and nothing is projected, rotated or transparent | pan 7x, moving objects with a following camera 5x |
-| R2 (partly done) | lit scenes: the mirror now works while lights are on, as long as none of them glows; an object's lit-text cache is keyed only on the lights that can reach it | static lights: following camera 3-4x; moving torch 2.75x, then another 1.2-1.4x from reach boxes. Native `shade` then made moving lights another 1.4-1.8x faster; glow halos are still Python |
-| R3 | alpha, glass and palette blending | transparent objects join |
-| R4 | rotated scenes (`turn`), projection, light halos | the remaining Python renderer paths |
+| R1a (done) | native paint and emit for plain frames: coloured text objects, camera, layers; falls back for a rotated camera and tmux | about 2x on render-bound frames; `sync` and `layers` are still Python |
+| R1b (done for plain scenes) | `sync` and `layers` on the Rust side: a mirror of the per-object state, polled through `_rev`; used when nothing is projected or rotated | pan 7x, moving objects with a following camera 5x |
+| R2 (partly done) | lit scenes: the mirror now works while lights are on, glowing halos included; an object's lit-text cache is keyed only on the lights that can reach it | static lights: following camera 3-4x; moving torch 2.75x, then another 1.2-1.4x from reach boxes. Native `shade` then made moving lights another 1.4-1.8x faster; glow halos are still Python |
+| R3 (done) | alpha, glass and palette blending, and light halos, in Rust with Python blending each distinct cell once | transparent objects and glowing lights keep the native path |
+| R4 | rotated scenes (`turn`), projection | the remaining Python renderer paths |
 | R5 | rotation rasterizer and visual state owned by Rust | removes the rotation cost for spinning bodies |
-| R6 | push-based change flags instead of polling every transform each frame | per-frame Python cost no longer scales with object count |
+| R6 (physics done) | push-based change flags instead of polling every body each tick; the compositor still polls transforms | physics tick cost no longer scales with idle object count |
 
 Expected end state: engine-side frame cost dominated by user Python code. User callbacks and
 per-property Python calls (about 1 us each) stay Python, so "10x" applies to engine work, not to

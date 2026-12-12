@@ -693,8 +693,25 @@ class Compositor:
             bg = self.bgstyle(sc.bgcolor) if autobg and getattr(w, 'autobg', True) else None
             roster = sc._roster()
             mirror = self._mirrors.get(sc)
+            lit = []
+            if view[0] < view[2] and view[1] < view[3]:
+                if sc.projected():
+                    cam = _projection.camera(sc, view)
+                    for light in sc.lights:
+                        if light.glowing():
+                            rows = light.halo(cam, view)[1]
+                            if rows:
+                                lit.append((light, rows))
+                else:
+                    camx = sc.iround(sc.camx)
+                    camy = sc.iround(sc.camy)
+                    for light in sc.lights:
+                        if light.glowing():
+                            rows = light.glowrows(camx, camy, sc.dimxoffset, sc.dimyoffset, ext)
+                            if rows:
+                                lit.append((light, rows))
             if mirror is not None:
-                layers.append((view, ext, bg, mirror, sc, []))
+                layers.append((view, ext, bg, mirror, sc, lit))
                 continue
             cache = self.layered.get(sc)
             if cache is None or cache[0] != roster[0] or cache[3] != sc.bgcolor:
@@ -721,23 +738,6 @@ class Compositor:
                     sig = held[0] if held is not None else None
                     held = self.projected[sc] = (sig, self.raster(sc, roster[5], view, bg))
                 sprites = held[1] + sprites
-            lit = []
-            if view[0] < view[2] and view[1] < view[3]:
-                if sc.projected():
-                    cam = _projection.camera(sc, view)
-                    for light in sc.lights:
-                        if light.glowing():
-                            rows = light.halo(cam, view)[1]
-                            if rows:
-                                lit.append((light, rows))
-                else:
-                    camx = sc.iround(sc.camx)
-                    camy = sc.iround(sc.camy)
-                    for light in sc.lights:
-                        if light.glowing():
-                            rows = light.glowrows(camx, camy, sc.dimxoffset, sc.dimyoffset, ext)
-                            if rows:
-                                lit.append((light, rows))
             layers.append((view, ext, bg, sprites, sc, lit))
         return layers
 
@@ -1039,7 +1039,7 @@ class Compositor:
 
     def _ensure_canvas(self):
         if self._canvas is None:
-            self._canvas = _nat.Canvas(self._stepper, self._ground, self._veil, ansi.CSI, ansi.RESET)
+            self._canvas = _nat.Canvas(self._stepper, self._ground, self._veil, self._halo, ansi.CSI, ansi.RESET)
         return self._canvas
 
     def _grid_handle(self, grid):
@@ -1129,7 +1129,7 @@ class Compositor:
         self._mirrors[sc] = mirror
 
     def _store_eligible(self, sc, live, proj):
-        return (_nat is not None and self.native and live and not proj and not any(l.glowing() for l in sc.lights)
+        return (_nat is not None and self.native and live and not proj
                 and all(not l.on or l._affect is None or hasattr(l._affect, 'transform') for l in sc.lights)
                 and not self.roll(sc) and not ansi.wrapped())
 
@@ -1217,7 +1217,24 @@ class Compositor:
         return found
 
     def _veil(self, scene, under, style, char, active):
-        return self.glass(scene, (under, style), char, active)[0]
+        return self.glass(scene, (under, style), char, active)
+
+    def _halo(self, scene, style, red, green, blue, level, share):
+        base = tuple(scene.bgcolor)
+        bg = self.bgstyle(scene.bgcolor)
+        glow = self.tint(base, red, green, blue, level)
+        if style == bg:
+            return glow
+        if style.startswith(bg):
+            rest = style[len(bg):]
+            if self.hasbg(rest):
+                return None
+            if share is not None:
+                rest = self.seep(glow, rest, base, share)
+            return glow + rest
+        if style == '':
+            return glow
+        return None
 
     def _leave_native(self):
         if self._front_native:
@@ -1229,12 +1246,20 @@ class Compositor:
         grids = self._grids
         packed = []
         for view, ext, bg, sprites, sc, lit in layers:
-            if lit or self.roll(sc):
+            if self.roll(sc):
                 return None
+            halo = []
+            for light, rows in lit:
+                color = light._color
+                mix = light._mix
+                if (len(color) != 3 or any(type(v) is not int for v in color) or type(mix) not in (int, float)
+                        or not 0 <= mix <= 1):
+                    return None
+                halo.append((color[0], color[1], color[2], float(mix), rows))
             if isinstance(sprites, _Mirror):
-                packed.append((view, bg, [], sprites.wid, sc))
+                packed.append((view, bg, [], sprites.wid, sc, halo))
                 continue
-            packed.append((view, bg, [(x, y, self._grid_handle(grid)) for x, y, grid in sprites], None, sc))
+            packed.append((view, bg, [(x, y, self._grid_handle(grid)) for x, y, grid in sprites], None, sc, halo))
         return packed
 
     def _native_frame(self, items, rects, width, height, regx, regy, outer, autobg, plain):

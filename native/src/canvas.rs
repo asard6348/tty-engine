@@ -15,9 +15,27 @@ struct Row {
 
 struct Grid {
     rows: Vec<Row>,
+    glassy: bool,
 }
 
-type Layer = ((i64, i64, i64, i64), Option<String>, Vec<(i64, i64, u32)>, Option<u32>, Py<PyAny>);
+type LitRows = Vec<(i64, i64, Vec<f64>)>;
+type Lit = Vec<(i64, i64, i64, f64, LitRows)>;
+type Layer = ((i64, i64, i64, i64), Option<String>, Vec<(i64, i64, u32)>, Option<u32>, Py<PyAny>, Lit);
+type Veil = (u64, u64, bool);
+type Warm = Map<(i64, i64), (f64, u64)>;
+
+fn round_even(v: f64) -> i64 {
+    let f = v.floor();
+    let d = v - f;
+    let f = f as i64;
+    if d < 0.5 {
+        f
+    } else if d > 0.5 || f % 2 != 0 {
+        f + 1
+    } else {
+        f
+    }
+}
 
 const VEIL_LIMIT: usize = 100_000;
 
@@ -63,10 +81,12 @@ pub struct Canvas {
     free: Vec<u32>,
     steps: Map<(u32, u32, bool), String>,
     stores: Map<u32, Store>,
-    veils: Map<(u64, u64, u64), u64>,
+    veils: Map<(u64, u64, u64), Veil>,
+    halos: Map<(u64, u64, i64, i64, i64, i64, u64), u64>,
     stepper: Option<Py<PyAny>>,
     ground: Option<Py<PyAny>>,
     veil: Option<Py<PyAny>>,
+    halo: Option<Py<PyAny>>,
     csi: String,
     reset: String,
 }
@@ -99,11 +119,148 @@ impl Canvas {
         Ok(result)
     }
 
-    fn veiled(&mut self, py: Python<'_>, scene: &Py<PyAny>, token: u64, under: u64, glass: u64) -> PyResult<u64> {
+    fn token(&self, py: Python<'_>, scene: &Py<PyAny>, held: &mut Option<u64>) -> PyResult<u64> {
+        if let Some(t) = *held {
+            return Ok(t);
+        }
+        let ground = self.ground.as_ref().ok_or_else(|| PyRuntimeError::new_err("canvas was cleared"))?;
+        let t: u64 = ground.call1(py, (scene,))?.extract(py)?;
+        *held = Some(t);
+        Ok(t)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn tinted(&mut self, py: Python<'_>, scene: &Py<PyAny>, token: u64, at: usize, red: i64, green: i64, blue: i64, level: i64, share: Option<f64>) -> PyResult<()> {
+        let cell = self.back[at];
+        let key = (token, cell, red, green, blue, level, share.map_or(u64::MAX, f64::to_bits));
+        let made = match self.halos.get(&key) {
+            Some(&m) => m,
+            None => {
+                let style = self.styles[((cell >> 32) - 1) as usize].as_str();
+                let halo = self.halo.as_ref().ok_or_else(|| PyRuntimeError::new_err("canvas was cleared"))?;
+                let found: Option<String> = halo.call1(py, (scene, style, red, green, blue, level, share))?.extract(py)?;
+                let m = match found {
+                    Some(new_style) => {
+                        let ch = char::from_u32((cell & 0xffff_ffff) as u32).unwrap_or(' ').to_string();
+                        self.cell(&ch, &new_style)
+                    }
+                    None => 0,
+                };
+                if self.halos.len() >= VEIL_LIMIT {
+                    self.halos.clear();
+                }
+                self.halos.insert(key, m);
+                m
+            }
+        };
+        if made != 0 {
+            self.back[at] = made;
+        }
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn shine(&mut self, py: Python<'_>, scene: &Py<PyAny>, token: &mut Option<u64>, spans: &[Option<(i64, i64)>], lit: &Lit, warm: Option<&Warm>) -> PyResult<()> {
+        let width = self.width;
+        type Rows = Map<i64, (Vec<f64>, i64, i64)>;
+        let mut groups: Vec<((i64, i64, i64, u64), f64, Rows)> = Vec::new();
+        for (red, green, blue, mix, rows) in lit {
+            let key = (*red, *green, *blue, mix.to_bits());
+            let slot = match groups.iter().position(|g| g.0 == key) {
+                Some(i) => i,
+                None => {
+                    groups.push((key, *mix, Rows::default()));
+                    groups.len() - 1
+                }
+            };
+            let grows = &mut groups[slot].2;
+            for (y, x, amounts) in rows {
+                let span = match spans.get(*y as usize).copied().flatten() {
+                    Some(s) if *y >= 0 => s,
+                    _ => continue,
+                };
+                let lo = if span.0 - x > 0 { span.0 - x } else { 0 };
+                let hi = if span.1 - x < amounts.len() as i64 { span.1 - x } else { amounts.len() as i64 };
+                if lo >= hi {
+                    continue;
+                }
+                let start = x + lo;
+                let stop = start + (hi - lo);
+                let entry = grows.entry(*y).or_insert_with(|| (vec![0.0; width], start, stop));
+                if start < entry.1 {
+                    entry.1 = start;
+                }
+                if stop > entry.2 {
+                    entry.2 = stop;
+                }
+                for (k, amount) in amounts[lo as usize..hi as usize].iter().enumerate() {
+                    entry.0[(start as usize) + k] += *amount;
+                }
+            }
+        }
+        let mut ys: Vec<i64> = groups.iter().flat_map(|g| g.2.keys().copied()).collect();
+        ys.sort_unstable();
+        ys.dedup();
+        for y in ys {
+            let line = y as usize * width;
+            let entries: Vec<(&(i64, i64, i64, u64), f64, &(Vec<f64>, i64, i64))> =
+                groups.iter().filter_map(|g| g.2.get(&y).map(|e| (&g.0, g.1, e))).collect();
+            let first = entries.iter().map(|e| e.2 .1).min().unwrap();
+            let last = entries.iter().map(|e| e.2 .2).max().unwrap();
+            let mut jobs: Vec<(usize, i64, i64, i64, i64)> = Vec::new();
+            if entries.len() == 1 {
+                let (key, mix, (row, _, _)) = entries[0];
+                for x in first..last {
+                    let total = row[x as usize];
+                    if total <= 0.0 {
+                        continue;
+                    }
+                    let capped = if total < 1.0 { total } else { 1.0 };
+                    jobs.push((x as usize, key.0, key.1, key.2, (mix * capped * 256.0 + 0.5) as i64));
+                }
+            } else {
+                for x in first..last {
+                    let (mut total, mut mixsum, mut red, mut green, mut blue) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
+                    for (key, mix, (row, a, b)) in &entries {
+                        if *a <= x && x < *b {
+                            let amount = row[x as usize];
+                            if amount > 0.0 {
+                                total += amount;
+                                mixsum += amount * mix;
+                                red += amount * key.0 as f64;
+                                green += amount * key.1 as f64;
+                                blue += amount * key.2 as f64;
+                            }
+                        }
+                    }
+                    if total <= 0.0 {
+                        continue;
+                    }
+                    let capped = if total < 1.0 { total } else { 1.0 };
+                    jobs.push((
+                        x as usize,
+                        round_even(red / total),
+                        round_even(green / total),
+                        round_even(blue / total),
+                        (mixsum / total * capped * 256.0 + 0.5) as i64,
+                    ));
+                }
+            }
+            for (x, red, green, blue, level) in jobs {
+                let at = line + x;
+                let share = warm.and_then(|w| w.get(&(y, x as i64))).and_then(|e| if e.1 == self.back[at] { Some(e.0) } else { None });
+                let t = self.token(py, scene, token)?;
+                self.tinted(py, scene, t, at, red, green, blue, level, share)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn veiled(&mut self, py: Python<'_>, scene: &Py<PyAny>, token: u64, under: u64, glass: u64) -> PyResult<Veil> {
         if let Some(&found) = self.veils.get(&(token, under, glass)) {
             return Ok(found);
         }
-        let made: Option<(String, String)> = {
+        let (made, share): (Option<(String, String)>, Option<f64>) = {
             let veil = self.veil.as_ref().ok_or_else(|| PyRuntimeError::new_err("canvas was cleared"))?;
             let under_char = char::from_u32((under & 0xffff_ffff) as u32).unwrap_or(' ').to_string();
             let glass_char = char::from_u32((glass & 0xffff_ffff) as u32).unwrap_or(' ').to_string();
@@ -111,7 +268,7 @@ impl Canvas {
             let active = self.styles[((glass >> 32) - 1) as usize].as_str();
             veil.call1(py, (scene, under_char, under_style, glass_char, active))?.extract(py)?
         };
-        let found = made.map_or(0, |(ch, style)| self.cell(&ch, &style));
+        let found = (made.map_or(0, |(ch, style)| self.cell(&ch, &style)), share.map_or(0, f64::to_bits), share.is_some());
         if self.veils.len() >= VEIL_LIMIT {
             self.veils.clear();
         }
@@ -131,9 +288,10 @@ impl Canvas {
         right: i64,
     ) -> PyResult<()> {
         let width = self.width;
-        for (view, bg, mut sprites, world, scene) in layers {
+        for (view, bg, mut sprites, world, scene, lit) in layers {
             let (vx0, vy0, vx1, vy1) = view;
             let mut token: Option<u64> = None;
+            let mut warm = Warm::default();
             if let Some(world) = world {
                 if let Some(store) = self.stores.get_mut(&world) {
                     if store.order_dirty {
@@ -161,6 +319,9 @@ impl Canvas {
                         }
                     }
                 }
+            }
+            if !lit.is_empty() && sprites.iter().any(|s| grids.get(s.2 as usize).and_then(|g| g.as_ref()).map_or(false, |g| g.glassy)) {
+                self.shine(py, &scene, &mut token, spans, &lit, None)?;
             }
             for (x, y, handle) in sprites {
                 let grid = match grids.get(handle as usize).and_then(|g| g.as_ref()) {
@@ -217,24 +378,22 @@ impl Canvas {
                         if s >= e {
                             continue;
                         }
-                        let token = match token {
-                            Some(t) => t,
-                            None => {
-                                let ground = self.ground.as_ref().ok_or_else(|| PyRuntimeError::new_err("canvas was cleared"))?;
-                                let t: u64 = ground.call1(py, (&scene,))?.extract(py)?;
-                                token = Some(t);
-                                t
-                            }
-                        };
+                        let t = self.token(py, &scene, &mut token)?;
                         for xx in s..e {
                             let at = line + xx as usize;
-                            let made = self.veiled(py, &scene, token, self.back[at], cells[(xx - start) as usize])?;
+                            let (made, bits, shared) = self.veiled(py, &scene, t, self.back[at], cells[(xx - start) as usize])?;
                             if made != 0 {
                                 self.back[at] = made;
+                                if shared {
+                                    warm.insert((ry, xx), (f64::from_bits(bits), made));
+                                }
                             }
                         }
                     }
                 }
+            }
+            if !lit.is_empty() {
+                self.shine(py, &scene, &mut token, spans, &lit, Some(&warm))?;
             }
         }
         Ok(())
@@ -244,7 +403,7 @@ impl Canvas {
 #[pymethods]
 impl Canvas {
     #[new]
-    fn new(stepper: Py<PyAny>, ground: Py<PyAny>, veil: Py<PyAny>, csi: String, reset: String) -> Self {
+    fn new(stepper: Py<PyAny>, ground: Py<PyAny>, veil: Py<PyAny>, halo: Py<PyAny>, csi: String, reset: String) -> Self {
         Canvas {
             width: 0,
             height: 0,
@@ -260,6 +419,8 @@ impl Canvas {
             stepper: Some(stepper),
             ground: Some(ground),
             veil: Some(veil),
+            halo: Some(halo),
+            halos: Map::default(),
             csi,
             reset,
         }
@@ -268,18 +429,21 @@ impl Canvas {
     fn __traverse__(&self, visit: PyVisit<'_>) -> Result<(), PyTraverseError> {
         visit.call(&self.stepper)?;
         visit.call(&self.ground)?;
-        visit.call(&self.veil)
+        visit.call(&self.veil)?;
+        visit.call(&self.halo)
     }
 
     fn __clear__(&mut self) {
         self.stepper = None;
         self.ground = None;
         self.veil = None;
+        self.halo = None;
     }
 
     fn clear_cache(&mut self) {
         self.steps.clear();
         self.veils.clear();
+        self.halos.clear();
     }
 
     fn compile(&mut self, grid: &Bound<'_, PyAny>) -> PyResult<u32> {
@@ -327,7 +491,8 @@ impl Canvas {
             }
             rows.push(Row { width, runs: compiled, glass });
         }
-        let grid = Grid { rows };
+        let glassy = rows.iter().any(|r| !r.glass.is_empty());
+        let grid = Grid { rows, glassy };
         let handle = match self.free.pop() {
             Some(h) => {
                 self.grids[h as usize] = Some(grid);

@@ -61,6 +61,9 @@ class _change_callback(metaclass=_metainit, init='_chinit'):
             self._onchangecb[cb] = 3
         else:
             self._onchangecb[cb] = _argslen(cb)
+        hook = self.__dict__.get('_onlisten')
+        if hook is not None:
+            hook()
         return cb
 
     def offchange(self, cb):
