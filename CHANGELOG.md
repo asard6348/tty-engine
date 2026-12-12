@@ -54,6 +54,7 @@
 - Faster physics with many objects, identical results: with the native core built, a tick no longer re-sends every body to the Rust physics world. Only bodies that changed since the last tick are synced (a scene with 3000 static objects and 300 bodies spends about 3 ms per tick instead of 18). Settings that were plain attributes (`phantom`, `dynamic`, `slope`, `bounciness`, `friction`, `bouncethreshold`) are now properties that record the change, and `mass`, `ontouch`/`offtouch`, `ghost`/`unghost` and `onchange` listeners record theirs.
 - Faster `Scene.tick` with many objects, identical behaviour: the tick no longer visits every physics body and every transform to find the few that move or fade. The scene keeps a cached list of dynamic bodies and of transforms with an active fade or animation, refreshed when objects are added or removed, `dynamic` is switched, or a fade or `animate` is started.
 - Faster rendering of moving objects with identical output: with the native core built, objects that only changed position (plain text, no tint, no lighting) are tracked by the Rust compositor store directly, without the Python per-object state update.
+- Faster physics ticks with many moving bodies, identical results: with the native core built, a tick steps every moving body and writes the results back in one call into Rust instead of one Python call per body. Bodies whose step needs Python (touch callbacks, unsupported shapes), objects with a replaced `physics()` method, remote objects and scenes with solid axes still take the previous path.
 
 ## 0.2.4
 

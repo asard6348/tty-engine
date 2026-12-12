@@ -3,12 +3,14 @@ os.environ.setdefault("COLUMNS","140"); os.environ.setdefault("LINES","45")
 from ttyengine import scene as sm
 P=importlib.import_module("ttyengine.components.physics")
 stats={'native':0,'bail':0}
-orig=P.physics._nat_try
-def counting(self):
-    r=orig(self)
-    if self.scene.__dict__.get('_nat_live'): stats['native' if r else 'bail']+=1
+orig=sm._nat_run
+def counting(sc,objs,start):
+    r=orig(sc,objs,start)
+    if r is not None:
+        stats['native']+=r[0]-start
+        stats['bail']+=r[1]!=0
     return r
-P.physics._nat_try=counting
+sm._nat_run=counting
 SH=["O","#","##","##\n##","###\n# #\n###","@@@@@@","#"*70,"##\n"*3+"##","  #\n ###\n#####","#\n#\n#\n#"]
 def build(seed,native):
     saved=P._nat_mod

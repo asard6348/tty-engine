@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
-use pyo3::exceptions::PyValueError;
+use pyo3::exceptions::{PyAttributeError, PyKeyError, PyValueError};
+use pyo3::intern;
 use pyo3::prelude::*;
+use pyo3::types::{PyDict, PyFloat, PyList, PyLong, PySet, PyTuple};
 
 use crate::hash::Map;
 use crate::kernels;
@@ -1280,6 +1282,85 @@ impl World {
 type Write = (u32, u8, f64, f64, f64, f64, f64);
 type Extra = (bool, bool, bool, bool, bool, bool, i64, bool, bool);
 
+fn clear_caches(py: Python<'_>, p: &Bound<'_, PyAny>, stale: &Bound<'_, PySet>) -> PyResult<()> {
+    let none = py.None();
+    p.setattr(intern!(py, "_pixel_cache"), &none)?;
+    p.setattr(intern!(py, "_rows_cache"), &none)?;
+    p.setattr(intern!(py, "_pivot_cache"), &none)?;
+    p.setattr(intern!(py, "_bounds_cache"), &none)?;
+    p.setattr(intern!(py, "_body_cache"), &none)?;
+    stale.add(p.getattr(intern!(py, "obj"))?)
+}
+
+fn keep<'py>(py: Python<'py>, old: Bound<'py, PyAny>, new: f64) -> PyResult<PyObject> {
+    if old.is_exact_instance_of::<PyLong>() && new == new && new.abs() < 1e15 && new == new.trunc() {
+        return Ok((new as i64).into_py(py));
+    }
+    Ok(PyFloat::new_bound(py, new).into_py(py))
+}
+
+fn apply_native<'py>(
+    py: Python<'py>,
+    body: &Bound<'py, PyAny>,
+    table: &Bound<'py, PyDict>,
+    stale: &Bound<'py, PySet>,
+    writes: &[Write],
+    extra: &Extra,
+    touched: &[u32],
+) -> PyResult<()> {
+    let ids = PySet::empty_bound(py)?;
+    for n in touched {
+        let other = table.get_item(*n)?.ok_or_else(|| PyKeyError::new_err(*n))?;
+        ids.add(other.getattr(intern!(py, "obj"))?.as_ptr() as usize)?;
+    }
+    body.setattr(intern!(py, "_touched"), ids)?;
+    clear_caches(py, body, stale)?;
+    for (slot, mask, x, y, xv, yv, av) in writes {
+        let p = table.get_item(*slot)?.ok_or_else(|| PyKeyError::new_err(*slot))?;
+        let pt = p.getattr(intern!(py, "t"))?;
+        if mask & 3 != 0 {
+            let pos = pt.getattr(intern!(py, "_p"))?.downcast_into::<PyList>()?;
+            let mut rev: i64 = pt.getattr(intern!(py, "_rev"))?.extract()?;
+            if mask & 1 != 0 {
+                pos.set_item(0, PyFloat::new_bound(py, *x))?;
+                rev += 1;
+            }
+            if mask & 2 != 0 {
+                pos.set_item(1, PyFloat::new_bound(py, *y))?;
+                rev += 1;
+            }
+            pt.getattr(intern!(py, "__dict__"))?.downcast_into::<PyDict>()?.set_item(intern!(py, "_rev"), rev)?;
+            clear_caches(py, &p, stale)?;
+        }
+        if mask & 4 != 0 {
+            let v = keep(py, p.getattr(intern!(py, "_xvel"))?, *xv)?;
+            p.setattr(intern!(py, "_xvel"), v)?;
+        }
+        if mask & 8 != 0 {
+            let v = keep(py, p.getattr(intern!(py, "_yvel"))?, *yv)?;
+            p.setattr(intern!(py, "_yvel"), v)?;
+        }
+        if mask & 16 != 0 {
+            let v = keep(py, p.getattr(intern!(py, "_avel"))?, *av)?;
+            p.setattr(intern!(py, "_avel"), v)?;
+        }
+    }
+    if !extra.8 {
+        body.setattr(intern!(py, "touch"), PyTuple::new_bound(py, [extra.0, extra.1]))?;
+        body.setattr(intern!(py, "sides"), PyTuple::new_bound(py, [extra.2, extra.3, extra.4, extra.5]))?;
+    }
+    body.setattr(intern!(py, "_depenskip"), extra.6)?;
+    if extra.7 {
+        let t = body.getattr(intern!(py, "t"))?;
+        let good = PyTuple::new_bound(
+            py,
+            [t.getattr(intern!(py, "x"))?, t.getattr(intern!(py, "y"))?, t.getattr(intern!(py, "rotation"))?],
+        );
+        body.setattr(intern!(py, "_good"), good)?;
+    }
+    Ok(())
+}
+
 #[pymethods]
 impl World {
     #[new]
@@ -1403,6 +1484,47 @@ impl World {
                 Some((out, extra, self.touched.clone()))
             }
         }
+    }
+
+    #[pyo3(signature = (objs, start, table, stale))]
+    #[allow(clippy::type_complexity)]
+    fn step_run<'py>(
+        &mut self,
+        py: Python<'py>,
+        objs: &Bound<'py, PyList>,
+        start: usize,
+        table: &Bound<'py, PyDict>,
+        stale: &Bound<'py, PySet>,
+    ) -> PyResult<(usize, u8, Option<(Vec<Write>, Extra, Vec<u32>)>)> {
+        let count = objs.len();
+        for i in start..count {
+            let o = objs.get_item(i)?;
+            let phy = match o.getattr(intern!(py, "physics")) {
+                Ok(v) => v,
+                Err(e) if e.is_instance_of::<PyAttributeError>(py) => continue,
+                Err(e) => return Err(e),
+            };
+            if phy.is_none() || !phy.getattr(intern!(py, "dynamic"))?.is_truthy()? || o.getattr(intern!(py, "_remote"))?.is_truthy()? {
+                continue;
+            }
+            if phy.getattr(intern!(py, "__dict__"))?.downcast_into::<PyDict>()?.contains(intern!(py, "physics"))? {
+                return Ok((i, 1, None));
+            }
+            let slot: u32 = match phy.getattr(intern!(py, "_nslot"))?.extract() {
+                Ok(v) => v,
+                Err(_) => return Ok((i, 1, None)),
+            };
+            match self.step(slot) {
+                None => return Ok((i, 1, None)),
+                Some((writes, extra, touched)) => {
+                    if extra.8 {
+                        return Ok((i, 2, Some((writes, extra, touched))));
+                    }
+                    apply_native(py, &phy, table, stale, &writes, &extra, &touched)?;
+                }
+            }
+        }
+        Ok((count, 0, None))
     }
 
     fn finish(&mut self, slot: u32, touched: Vec<u32>) -> Option<(Vec<Write>, Extra)> {

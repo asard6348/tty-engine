@@ -1487,6 +1487,28 @@ class physics(_change_callback, _lerpable, _keyed):
         self._nat_apply(found[0], found[1], None)
         return True
 
+    def _nat_tail(self, sc):
+        before = _CB[0]
+        degrees = self.avel / self.mass
+        aborted = bool(degrees) and self._rotate(degrees)
+        if _CB[0] != before:
+            sc._nat_stale = True
+        if aborted:
+            return
+        if not self._nat_finish():
+            self._depenetrate()
+            self._probe()
+            if _CB[0] != before:
+                sc._nat_stale = True
+
+    def _nat_resume(self, found):
+        physics._running += 1
+        try:
+            self._nat_apply(*found)
+            self._nat_tail(self.scene)
+        finally:
+            physics._running -= 1
+
     def physics(self, axises=None):
         physics._running += 1
         try:
@@ -1496,18 +1518,7 @@ class physics(_change_callback, _lerpable, _keyed):
                 if state == 1:
                     return
                 if state == 2:
-                    before = _CB[0]
-                    degrees = self.avel / self.mass
-                    aborted = bool(degrees) and self._rotate(degrees)
-                    if _CB[0] != before:
-                        sc._nat_stale = True
-                    if aborted:
-                        return
-                    if not self._nat_finish():
-                        self._depenetrate()
-                        self._probe()
-                        if _CB[0] != before:
-                            sc._nat_stale = True
+                    self._nat_tail(sc)
                     return
             before = _CB[0]
             self._physics(axises)
@@ -1730,6 +1741,22 @@ def _nat_refresh(sc, w):
     w.set_order(order)
     sc._nat_dirty.clear()
     sc._nat_stale = False
+
+
+_PINNED = tuple((name, physics.__dict__[name]) for name in ('physics', '_nat_try', '_nat_apply', '_nat_tail', '_nat_resume'))
+
+
+def _nat_run(sc, objs, start):
+    w = sc.__dict__.get('_nat_world')
+    if w is None or not sc.__dict__.get('_nat_live') or sc._solidaxes:
+        return None
+    table = physics.__dict__
+    for name, func in _PINNED:
+        if table[name] is not func:
+            return None
+    if sc._nat_stale or sc._nat_dirty:
+        _nat_flush(sc, w)
+    return w.step_run(objs, start, sc._nat_slots, sc._broad.stale)
 
 
 def _nat_begin(sc):

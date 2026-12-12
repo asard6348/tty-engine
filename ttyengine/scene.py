@@ -35,7 +35,7 @@ from . import components as _components
 from .ascii_styler import Styler
 from .compositor import Compositor
 from .broadphase import Broadphase
-from .components.physics import _nat_begin, _nat_end
+from .components.physics import _nat_begin, _nat_end, _nat_run
 from .components.transform import _arms
 _comps = []
 _attrs = {}
@@ -579,20 +579,38 @@ class Scene:
             key, snap, phys = self._roster()[:3]
             found = self._movers
             if found is None or found[0] != key:
-                found = self._movers = (key, [i for i in phys if snap[i].physics.dynamic])
+                order = [i for i in phys if snap[i].physics.dynamic]
+                found = self._movers = (key, order, [snap[i] for i in order])
             _nat_begin(self)
             try:
-                for i in found[1]:
-                    o = snap[i]
-                    phy = getattr(o, 'physics', None)
-                    if phy is not None and phy.dynamic and not o._remote:
-                        phy.physics()
-                        if (objs.rev, _versions[0]) != key:
-                            for o in snap[i + 1:]:
-                                phy = getattr(o, 'physics', None)
-                                if phy is not None and phy.dynamic and not o._remote:
-                                    phy.physics()
+                order = found[1]
+                listed = found[2]
+                total = len(listed)
+                pos = 0
+                while pos < total:
+                    ran = _nat_run(self, listed, pos)
+                    o = None
+                    if ran is not None:
+                        pos, status, payload = ran
+                        if pos >= total:
                             break
+                        o = listed[pos]
+                        if status == 2:
+                            o.physics._nat_resume(payload)
+                        else:
+                            o.physics.physics()
+                    else:
+                        o = listed[pos]
+                        phy = getattr(o, 'physics', None)
+                        if phy is not None and phy.dynamic and not o._remote:
+                            phy.physics()
+                    if (objs.rev, _versions[0]) != key:
+                        for o in snap[order[pos] + 1:]:
+                            phy = getattr(o, 'physics', None)
+                            if phy is not None and phy.dynamic and not o._remote:
+                                phy.physics()
+                        break
+                    pos += 1
             finally:
                 _nat_end(self)
         self._ticks += 1
