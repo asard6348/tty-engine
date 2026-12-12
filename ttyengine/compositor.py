@@ -1155,9 +1155,15 @@ class Compositor:
             rects.extend(canvas.store_shift(mirror.wid, camx, camy, xoff, yoff))
         known = self.known
         wid = mirror.wid
+        move = canvas.store_move if not mirror.lit and not sc.lights and sc.ambient >= 1 else None
         for idx in changed:
             t = tfs[idx]
             state = known.get(t)
+            if move is not None and state is not None:
+                found = move(wid, idx, t, state, camx, camy, xoff, yoff, bgcolor)
+                if found is not None:
+                    rects.extend(found)
+                    continue
             if state is None:
                 if not t.rtext:
                     canvas.store_update(wid, idx, 0.0, 0.0, 0, 0, 0, 0, 0, None, t._rev, 0, 0, -1, 0)

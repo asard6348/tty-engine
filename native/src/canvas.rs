@@ -596,6 +596,109 @@ impl Canvas {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn store_move<'py>(
+        &mut self,
+        py: Python<'py>,
+        world: u32,
+        index: usize,
+        t: &Bound<'py, PyAny>,
+        state: &Bound<'py, PyList>,
+        camx: i64,
+        camy: i64,
+        xoff: i64,
+        yoff: i64,
+        bgcolor: &Bound<'py, PyAny>,
+    ) -> PyResult<Option<Vec<(i64, i64, i64, i64)>>> {
+        let store = match self.stores.get_mut(&world) {
+            Some(s) => s,
+            None => return Ok(None),
+        };
+        let rec = match store.recs.get_mut(index) {
+            Some(r) => r,
+            None => return Ok(None),
+        };
+        if rec.handle.is_none() || state.len() < 6 {
+            return Ok(None);
+        }
+        if !t.getattr(intern!(py, "show"))?.is_truthy()? {
+            return Ok(None);
+        }
+        if !t.getattr(intern!(py, "_styled_for"))?.is_none() {
+            return Ok(None);
+        }
+        let text = t.getattr(intern!(py, "vtext"))?;
+        if !text.is_truthy()? {
+            return Ok(None);
+        }
+        let prev = match state.get_item(0)?.downcast_into::<PyTuple>() {
+            Ok(v) if v.len() == 5 => v,
+            _ => return Ok(None),
+        };
+        let ptext = prev.get_item(2)?;
+        if !ptext.is(&text) && !ptext.eq(&text)? {
+            return Ok(None);
+        }
+        let key = match state.get_item(1)?.downcast_into::<PyTuple>() {
+            Ok(v) if v.len() == 3 => v,
+            _ => return Ok(None),
+        };
+        let k0 = key.get_item(0)?;
+        if !k0.is(&text) && !k0.eq(&text)? {
+            return Ok(None);
+        }
+        if !key.get_item(1)?.eq(t.getattr(intern!(py, "renderspaces"))?)? {
+            return Ok(None);
+        }
+        if !key.get_item(2)?.eq(bgcolor)? {
+            return Ok(None);
+        }
+        if t.getattr(intern!(py, "z"))?.ne(state.get_item(5)?)? {
+            return Ok(None);
+        }
+        let width: i64 = state.get_item(3)?.extract()?;
+        let lines = state.get_item(2)?.len()? as i64;
+        if width != rec.w || lines != rec.h {
+            return Ok(None);
+        }
+        let pos = t.getattr(intern!(py, "_p"))?.downcast_into::<PyList>()?;
+        if pos.len() < 2 {
+            return Ok(None);
+        }
+        let p0: f64 = pos.get_item(0)?.extract()?;
+        let p1: f64 = pos.get_item(1)?.extract()?;
+        let vx: f64 = t.getattr(intern!(py, "vx"))?.extract()?;
+        let vy: f64 = t.getattr(intern!(py, "vy"))?.extract()?;
+        let limit = 1.0e15;
+        if !(p0.abs() < limit && p1.abs() < limit && vx.abs() < limit && vy.abs() < limit) {
+            return Ok(None);
+        }
+        let ax = p0 + vx;
+        let ay = p1 + vy;
+        let rev_obj = t.getattr(intern!(py, "_rev"))?;
+        let rev: i64 = rev_obj.extract()?;
+        let nx = screen(ax, camx);
+        let ny = -screen(ay, camy);
+        let mut rects = Vec::new();
+        if rec.px != nx || rec.py != ny || rec.xo != xoff || rec.yo != yoff {
+            rects.push(rect_of(rec.px, rec.py, rec.xo, rec.yo, rec.w, rec.h));
+            rects.push(rect_of(nx, ny, xoff, yoff, rec.w, rec.h));
+        }
+        let current = PyTuple::new_bound(py, [nx.into_py(py), ny.into_py(py), text.unbind(), xoff.into_py(py), yoff.into_py(py)]);
+        state.set_item(0, current)?;
+        state.set_item(4, rev_obj)?;
+        rec.ax = ax;
+        rec.ay = ay;
+        rec.xo = xoff;
+        rec.yo = yoff;
+        rec.rev = rev;
+        rec.px = nx;
+        rec.py = ny;
+        rec.cols = -1;
+        rec.lines = 0;
+        Ok(Some(rects))
+    }
+
     fn store_dump(&self, world: u32) -> Vec<(i64, i64, i64, i64)> {
         match self.stores.get(&world) {
             Some(s) => s.recs.iter().map(|r| (r.px, r.py, r.xo, r.yo)).collect(),
