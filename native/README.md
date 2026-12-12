@@ -4,6 +4,58 @@ The optional Rust extension (`ttyengine._native`) and the plan for moving the re
 per-frame work into it. The engine always runs without it; `TTYENGINE_PURE=1` forces the
 pure Python path.
 
+## Installing and building
+
+Prebuilt wheels contain the core. Without one, pip builds it from source and needs a Rust
+toolchain; **without a toolchain pip still installs the engine and silently leaves the core
+out** (the extension is declared `optional = true` in `pyproject.toml`).
+
+Check:
+
+```
+python -c "import ttyengine._native"
+```
+
+No output means the core is there. An `ImportError` means pure Python.
+
+Install Rust (1.63 or newer, matching `rust-version` in `native/Cargo.toml`; tested with stable):
+
+- Windows: run `rustup-init.exe` from https://rustup.rs and install the Visual Studio C++ Build
+  Tools (the "Desktop development with C++" workload) when it asks.
+- macOS: `xcode-select --install`, then `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`.
+- Linux: a C compiler (`sudo apt install build-essential`), then the same `curl ... | sh` line.
+
+Open a new terminal so `cargo` is on `PATH`, then rebuild. `-v` makes pip show a compile error,
+which it hides otherwise:
+
+```
+pip install --force-reinstall --no-cache-dir -v git+https://github.com/asard6348/tty-engine
+```
+
+Working on a clone:
+
+```
+pip install -e .
+```
+
+builds the extension next to the sources and rebuilds it whenever it is run again. To build
+without pip:
+
+```
+cd native
+cargo build --release
+cp target/release/lib_native.so ../ttyengine/_native.abi3.so
+```
+
+Use `lib_native.dylib` on macOS and `target/release/_native.dll` copied to
+`ttyengine/_native.pyd` on Windows. Delete any other `_native*` file in `ttyengine/` first: a
+stale `_native.abi3.so` is imported before a newer `_native.<tag>.so`. Rebuild after every
+`git reset`, `checkout` or `pull` that touches `native/`, because the compiled file is not
+tracked and an old one can disagree with the Python code.
+
+`TTYENGINE_PURE=1` forces the pure Python path. `Compositor.native = False` turns the native
+compositor off for one compositor.
+
 ## The rule every stage follows
 
 1. The native path must produce results that are **bit-identical** to the Python path.
@@ -20,24 +72,37 @@ pure Python path.
 | --- | --- | --- |
 | Broadphase grid | `native/src/lib.rs` | `Broadphase.near` |
 | Contact kernels | `native/src/kernels.rs` | normals, contact points, minimum translation |
-| Compositor paint and emit | `native/src/canvas.rs` | sprite grids compiled once and cached by identity; paints, diffs against the front buffer and builds the escape sequences; style transitions come from Python on a cache miss |
-| Physics step | `native/src/world.rs` | mirrors body state, runs sweep, collisions, solver, depenetration and probe; rotation runs in Python between the two native phases |
+| Compositor paint and emit | `native/src/canvas.rs` | sprite grids compiled once and cached by identity; paints (transparency and glass included), accumulates light halos, diffs against the front buffer and builds the escape sequences; style transitions and each distinct blended cell come from Python once and are cached |
+| Compositor mirror | `native/src/canvas.rs` | per-object screen state, polled through `_rev`; moved objects with plain text, no tint and no lighting are updated by `store_move` without any per-object Python |
+| Light shading | `native/src/shade.rs` | the per-cell part of `shade` and `_shadowed` (flat scenes, no alpha colours) |
+| Rotation rasterizer | `native/src/raster.rs` | one `transform.rotate` miss |
+| Physics step | `native/src/world.rs` | mirrors body state, runs sweep, collisions, solver, depenetration and probe; a tick steps every moving body and writes the results back in one call (`World.step_run`); rotation runs in Python between the two native phases |
 
 Falls back to Python per body, per frame, when a body needs a touch callback or a callable ghost
 that is not marked `pure`, a joint, an extra `onchange` listener, solid axes, or coordinates
-beyond ±1e11.
+beyond ±1e11. The batched step also falls back for a body whose `physics()` method is replaced on
+the instance or the class, and for remote objects.
 
-## Where a frame goes (mixed scene: 120 bodies, 5 shadow lights, drifting camera)
+Still Python: object, component and transform storage, property access, `Scene.tick` orchestration,
+touch and `onchange` callbacks, joints, humanoids, light bookkeeping, sound, input, the launcher
+loop, image and text parsing, the rotated camera and projected (3D) scenes, and all user callbacks.
 
-Measured on one shared sandbox core, so treat the shares as rough and the milliseconds as
-unreliable (identical code varied by up to 2x between runs).
+## Where a frame goes
 
-| Share of frame | Work |
-| --- | --- |
-| ~47% | render: `sync`, `layers`, `paint`, `shine`, `compose` |
-| ~34% | rotation for physics bodies (`_rotate`; the rasterizer itself is ~10%) |
-| ~15% | light shading (`_shadowed`, `shade`) |
-| ~6% | native physics glue (`_nsync`, `finish`) |
+Measured on one shared sandbox core with `time.process_time`, so treat the milliseconds as
+unreliable (identical code varied by up to 2x between runs) and the ratios as rough.
+
+| Scene (200x50 terminal) | Native | Pure Python |
+| --- | --- | --- |
+| 3000 static objects + 300 moving bodies | tick 1.7 ms, render 1.2 ms | not measured |
+| same, camera scrolling every frame | tick and render 6 ms | tick and render 17 ms |
+| 300 moving bodies, no static objects | tick 1.1 ms | tick 28 ms |
+| 3000 bodies piled in the same area | tick about 110 ms | not measured |
+
+About 4 us of a native tick per moving body is the Rust step itself. The pile is dominated by
+contacts between bodies, which grow faster than the body count, and is slow in pure Python too.
+What remains in a render at 3300 objects is mostly polling every transform for changes
+(`store_poll`, about 0.4 ms) and the native compose (about 0.5 ms).
 
 ## Why point ports stop paying
 
@@ -71,11 +136,11 @@ Python compositor for that frame.
 | --- | --- | --- |
 | R1a (done) | native paint and emit for plain frames: coloured text objects, camera, layers; falls back for a rotated camera and tmux | about 2x on render-bound frames; `sync` and `layers` are still Python |
 | R1b (done for plain scenes) | `sync` and `layers` on the Rust side: a mirror of the per-object state, polled through `_rev`; used when nothing is projected or rotated | pan 7x, moving objects with a following camera 5x |
-| R2 (partly done) | lit scenes: the mirror now works while lights are on, glowing halos included; an object's lit-text cache is keyed only on the lights that can reach it | static lights: following camera 3-4x; moving torch 2.75x, then another 1.2-1.4x from reach boxes. Native `shade` then made moving lights another 1.4-1.8x faster; glow halos are still Python |
+| R2 (partly done) | lit scenes: the mirror now works while lights are on, glowing halos included; an object's lit-text cache is keyed only on the lights that can reach it | static lights: following camera 3-4x; moving torch 2.75x, then another 1.2-1.4x from reach boxes. Native `shade` then made moving lights another 1.4-1.8x faster; glow halos are native since R3 |
 | R3 (done) | alpha, glass and palette blending, and light halos, in Rust with Python blending each distinct cell once | transparent objects and glowing lights keep the native path |
-| R4 | rotated scenes (`turn`), projection | the remaining Python renderer paths |
-| R5 | rotation rasterizer and visual state owned by Rust | removes the rotation cost for spinning bodies |
-| R6 (physics done) | push-based change flags instead of polling every body each tick; the compositor still polls transforms | physics tick cost no longer scales with idle object count |
+| R4 (halos done) | rotated scenes (`turn`), projection | light halos are native; the rotated camera and projected scenes are the remaining Python renderer paths |
+| R5 (rasterizer done) | rotation rasterizer and visual state owned by Rust | the rasterizer is native; transform and physics state still live in Python objects, so every property read or write is a Python call |
+| R6 (physics done) | push-based change flags instead of polling every body each tick | a physics tick no longer scales with the number of idle objects (only changed bodies are synced, and `Scene.tick` visits only moving bodies and transforms with a fade or animation); the compositor still polls `_rev` per transform |
 
 Expected end state: engine-side frame cost dominated by user Python code. User callbacks and
 per-property Python calls (about 1 us each) stay Python, so "10x" applies to engine work, not to
@@ -125,8 +190,8 @@ mirror in use. See `tests/test_nativecanvas.py`.
   the object. The box is deliberately generous (the whole text rectangle, two cells per character),
   so it can include a light that does not reach but never omits one that does; `shade` applies the
   exact test afterwards. A light moving far away no longer recomputes every object.
-- Glowing lights draw halos in `layers()`, which the mirror bypasses, so the mirror is not used
-  while any light glows.
+- Glowing lights draw their halos in Rust (`Canvas.shine`, see the R3 row above), so the mirror stays on while a
+  light glows.
 - The mirror survives light changes. It remembers each light's `(id, _version, reach box)`; when
   that differs, `store_lit` returns the objects whose text rectangle touches an old or new box of a
   changed light, and only those go back through `state()`, plus whatever changed by `_rev`. The box

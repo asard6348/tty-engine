@@ -113,6 +113,39 @@ Without the `keyboard` package the engine tries the kitty keyboard protocol, the
 
 </details>
 
+<details>
+<summary><b>Native core (optional, much faster)</b></summary>
+
+The engine ships an optional core written in Rust (`ttyengine._native`). It runs the physics step, the compositor (painting, transparency, glow, lighting, the diff against the previous frame) and the rotation rasterizer, and gives the same results as the Python code, only faster: physics with many moving bodies is about 20 to 25 times faster, and rendering a large scene several times. Without it the engine runs entirely in Python, so nothing breaks, but heavy scenes lag much sooner.
+
+Prebuilt wheels contain the core and need nothing else. Whether your platform has one depends on the release you install; if pip cannot find a wheel, or you install from the repository, pip builds the core from source, which needs a Rust toolchain. **If no toolchain is found, pip still installs the engine and silently leaves the core out.**
+
+Check whether it is active:
+
+```sh
+python -c "import ttyengine._native"
+```
+
+No output means the core is built. `ModuleNotFoundError` or `ImportError` means you are running pure Python.
+
+To get it, install Rust (1.63 or newer; it is tested with current stable), then reinstall:
+
+- **Windows:** download and run `rustup-init.exe` from [rustup.rs](https://rustup.rs). When it asks for the Visual Studio C++ Build Tools, install the "Desktop development with C++" workload, then accept the default Rust installation.
+- **macOS:** run `xcode-select --install` for the command line tools, then `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`.
+- **Linux:** install a C compiler (`sudo apt install build-essential` on Debian and Ubuntu), then run the same `curl ... | sh` command as on macOS.
+
+Open a new terminal afterwards and check that `cargo --version` works. Then rebuild the engine, with `-v` so a compile error is shown instead of hidden:
+
+```sh
+pip install --force-reinstall --no-cache-dir -v git+https://github.com/asard6348/tty-engine
+```
+
+For a clone of the repository, `pip install -e .` builds the core next to the sources. Run it again after changing a `.rs` file under `native/`. `cd native && cargo build --release` builds it without pip; copy the result (`lib_native.so`, `lib_native.dylib` or `_native.dll`) to `ttyengine/_native.abi3.so` (`.pyd` on Windows), and delete any older `_native*` file in that folder first, because an old one is picked up before a new one.
+
+Set the environment variable `TTYENGINE_PURE=1` to force the pure Python code, for example to compare speed or to rule the core out when debugging. Parts the core does not support (a touch callback that is not marked [pure](#usage-guide), joints, solid axes, a rotated camera or projected scene) fall back to Python automatically for that body or frame. See [`native/README.md`](native/README.md) for what is native and what is not.
+
+</details>
+
 ## Quick start
 
 <details open>
@@ -608,6 +641,61 @@ Positive angles have the sense of the matching property (`camxrotation += 10` an
 </details>
 
 <details>
+<summary><b>Extra axes, sprites and the 3D camera</b></summary>
+
+By default a scene has three axes, `('x', 'y', 'z')`, where `z` is only the draw order. `scene.axes` takes a count or a tuple of names (`('x', 'y', 'z', 'w', 'a4')`) and gives every object more positions. The extra axes never change what is drawn or what collides, unless you ask for that below.
+
+```python
+scene.axes = ('x', 'y', 'z', 'w')
+ship = scene.obj().create('^', 5, -3, w=4)     # create() takes the extra axes by name
+ship.transform.w += 1
+ship.transform.pos                              # (x, y, z, w)
+ship.physics.wvel = 2                           # velocity along an extra axis (zvel, wvel, ...)
+scene.cam                                       # the camera as a vector over the same axes
+```
+
+A gravity tuple may have one value per extra axis. An object with a sprite occupies a layer of cells on every extra axis, not just one. Build one from strings with `session.styler.sprite(layers, axes=None, step=1, spaces=False)`: a list of strings stacks along `z`, a list of lists along `z` and `w`, and so on. `axes` and `step` choose the axes and their spacing.
+
+```python
+cube = session.styler.sprite(['###\n###', '@@@\n@@@', '%%%\n%%%'])
+scene.obj().create('', 10, -4, sprite=cube)
+scene.obj().create('HUD', 0, 0, projected=False)   # stays flat whatever the camera does
+```
+
+Without a projecting camera a sprite shows its flattened footprint, so sprites are safe in scenes that never rotate the camera.
+
+**Camera.** `scene.camxrotation`, `camyrotation` and `camzrotation` (the older `camrotation`) rotate the view about each axis, `scene.camturn('x', 'w', degrees)` rotates in any plane of the axes, and `scene.perspective` is the eye distance in front of the camera (`0` keeps the view orthographic). Once any rotation other than `camzrotation`, or a perspective, is set, every object is placed in the scene's axes, rotated, projected and drawn through a depth buffer. Otherwise rendering is unchanged. Objects rotate the same way through `xrotation`, `yrotation`, `zrotation` and `turn('x', 'w', degrees)`; see the Camera section above for the relative `rotateby` and `turnby`.
+
+```python
+scene.camyrotation = 30
+scene.perspective = 60       # eye distance, in cells
+scene.nearclip = 4           # with perspective on, do not draw cells closer to the eye than this
+scene.renderdistance = 120   # do not draw objects farther from the camera point
+scene.fog = 100              # colour and background blend toward fogcolor between fogstart and fog
+scene.fogstart = 40
+scene.fogcolor = (10, 10, 40)    # default: the scene background
+```
+
+`nearclip` hides the parts of an object that are inside or right in front of the eye, which would otherwise be magnified so much that they smear over the screen. Distance for `renderdistance` and fog is measured from the camera point in every axis. These settings are per scene; share them with `share_var` if other clients need them.
+
+**Collisions along an extra axis.** `scene.solidaxes = ('w',)` makes those axes part of collisions (empty by default, so nothing changes). Bodies then collide only where they overlap on every solid axis, each cell being one unit thick, and their cells also meet in `x` and `y`. Velocity and gravity along a solid axis are swept with collisions, fire `ontouch` and rebound with `bounciness` and mass. Since `z` is also the automatic draw order, give objects explicit `z` values before making it solid. Scenes with solid axes use the Python physics path.
+
+**Building sprites.**
+
+```python
+big = session.styler.scale(cube, 2, 1)            # factors for x and y; the extra axes follow x
+big = session.styler.scale(cube, 2, 1, 3)         # or give every extra axis its own factor
+big = session.styler.scale(cube, 2, 1, z=3)       # or by axis name
+text = session.styler.scale('ab\ncd', 2, 1)       # plain styled text scales too
+
+merged = obj.transform.merge('ab\ncd', (cube, 1, 1, 1), dz=2)
+```
+
+`scale` repeats cells to enlarge and keeps the visible cell of each block to shrink, with styles intact. `transform.merge` takes layers that are text, sprites or `(layer, ox, oy, oz, ...)` tuples, shifts every layer along the extra axes with `dz=`, `dw=` like `dx` and `dy`, and centres layers on every axis they share (`center=False` keeps their origins). The result is one sprite over the union of the axes, and text merged with text still returns text. This lets a texture from `session.styler.image` be rotated with `Styler.rotate` and merged into a single sprite.
+
+</details>
+
+<details>
 <summary><b>Text, colors, fonts and images</b></summary>
 
 `session.style()` returns an ANSI-styled string that you can pass to `create()` like any other text. The engine reads the colors back out of it, so styled text keeps its layout.
@@ -1062,7 +1150,7 @@ A value of `None` falls back to its environment variable, and both are empty by 
 
 - **Python 3.8 or newer.**
 - **Windows, macOS or Linux**, in a terminal that supports ANSI escape sequences. Truecolor and the kitty keyboard protocol are used when the terminal offers them.
-- **No required packages.** The optional [`keyboard` and `ffmpeg` extras](#installation) add accurate key tracking, compressed-audio decoding and more image formats.
+- **No required packages.** The optional [`keyboard` and `ffmpeg` extras](#installation) add accurate key tracking, compressed-audio decoding and more image formats. The optional [native core](#installation) needs a Rust toolchain only when pip has to build it.
 - The project is in **alpha**, so APIs may still change. See the [changelog](CHANGELOG.md) for what changed in each release.
 
 ## License
