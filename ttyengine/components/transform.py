@@ -28,6 +28,9 @@ _MEMO_FIELDS = ('_plain_layout', '_text', '_rotmap', '_rotsize', '_rotorigin', '
 _ROTATION_BUDGET = 8000000
 _rotation_cost = [0]
 
+_arms = [0]
+
+
 def _rotation_forget(key):
     entry = _ROTATIONS.pop(key, None)
     if entry is not None:
@@ -2248,6 +2251,7 @@ class transform(_change_callback, _lerpable, _keyed):
         passes = None if loop is True else max(1, int(loop))
         self._anim = {'frames': frames, 'delays': delays, 'index': 0, 'passes': passes,
                       'cb': callback, 'restore': restore, 'wait': delays[0]}
+        _arms[0] += 1
         self._frame(frames[0])
         return self
 
@@ -2280,6 +2284,7 @@ class transform(_change_callback, _lerpable, _keyed):
         self._fade = {'a0': a0, 'b0': b0, 'a1': alpha, 'b1': alpha if bgalpha is None else bgalpha,
                       'time': time, 'delay': delay, 'elapsed': 0.0, 'cb': callback,
                       'discard': discard, 'ease': curve}
+        _arms[0] += 1
         if time <= 0 and delay <= 0:
             self._finishfade()
         return self

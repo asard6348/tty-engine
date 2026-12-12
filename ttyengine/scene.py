@@ -36,6 +36,7 @@ from .ascii_styler import Styler
 from .compositor import Compositor
 from .broadphase import Broadphase
 from .components.physics import _nat_begin, _nat_end
+from .components.transform import _arms
 _comps = []
 _attrs = {}
 _temps = []
@@ -365,6 +366,8 @@ class Scene:
     def objs(self, value):
         self._objs = value if isinstance(value, _ObjList) else _ObjList(value)
         self._roster_cache = None
+        self._movers = None
+        self._ticking = None
 
     def _roster(self):
         key = (self._objs.rev, _versions[0])
@@ -574,9 +577,12 @@ class Scene:
         objs = self._objs
         if physics:
             key, snap, phys = self._roster()[:3]
+            found = self._movers
+            if found is None or found[0] != key:
+                found = self._movers = (key, [i for i in phys if snap[i].physics.dynamic])
             _nat_begin(self)
             try:
-                for n, i in enumerate(phys):
+                for i in found[1]:
                     o = snap[i]
                     phy = getattr(o, 'physics', None)
                     if phy is not None and phy.dynamic and not o._remote:
@@ -592,14 +598,19 @@ class Scene:
         self._ticks += 1
         self._tickfade()
         key, snap, _, trans, _, tfs = self._roster()
-        for n, i in enumerate(trans):
+        arms = _arms[0]
+        found = self._ticking
+        if found is None or found[0] != key or found[1] != arms:
+            found = self._ticking = (key, arms, [n for n, tf in enumerate(tfs) if tf._fade is not None or tf._anim is not None])
+        for n in found[2]:
+            i = trans[n]
             tf = tfs[n]
             if tf._fade is None and tf._anim is None:
                 continue
             tf = getattr(snap[i], 'transform', None)
             if tf is not None:
                 tf._tick()
-                if (objs.rev, _versions[0]) != key:
+                if (objs.rev, _versions[0]) != key or _arms[0] != arms:
                     for o in snap[i + 1:]:
                         tf = getattr(o, 'transform', None)
                         if tf is not None:

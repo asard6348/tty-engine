@@ -1757,8 +1757,22 @@ def _watched(name):
     return property(_attrgetter(key), fset)
 
 
-for _name in ('phantom', 'dynamic', 'slope', 'bounciness', 'friction', 'bouncethreshold'):
+for _name in ('phantom', 'slope', 'bounciness', 'friction', 'bouncethreshold'):
     setattr(physics, _name, _watched(_name))
+
+
+def _dynamic_set(self, value):
+    old = self.__dict__.get('_dynamic')
+    self.__dict__['_dynamic'] = value
+    nd = self.__dict__.get('_nd')
+    if nd is not None and not _APPLY[0]:
+        nd.add(self)
+    if bool(old) != bool(value):
+        from .. import scene as _scene
+        _scene._versions[0] += 1
+
+
+physics.dynamic = property(_attrgetter('_dynamic'), _dynamic_set)
 
 
 def _extra_velocity(i):
