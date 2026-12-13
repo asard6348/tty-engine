@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyString, PyTuple};
 
@@ -214,6 +215,7 @@ struct Parts {
 }
 
 struct Dark {
+    plain: String,
     level: f64,
     back: (f64, f64, f64),
     front: (f64, f64, f64),
@@ -222,7 +224,9 @@ struct Dark {
 
 #[pyclass(module = "ttyengine._native")]
 pub struct Shader {
-    styles: Map<String, Parts>,
+    styles: Map<String, usize>,
+    plist: Vec<Parts>,
+    cache: Map<usize, Arc<Parsed>>,
     distances: Map<(u64, u64), f64>,
     hypot: Py<PyAny>,
     parts: Py<PyAny>,
@@ -230,6 +234,48 @@ pub struct Shader {
 }
 
 impl Shader {
+    fn parsed(&mut self, py: Python<'_>, pixels: &Bound<'_, PyDict>, owner: &Bound<'_, PyAny>) -> PyResult<Arc<Parsed>> {
+        let key = pixels.as_ptr() as usize;
+        if let Some(found) = self.cache.get(&key) {
+            if found.len == pixels.len() {
+                return Ok(found.clone());
+            }
+        }
+        let mut cells = Vec::with_capacity(pixels.len());
+        let mut strings: Vec<String> = Vec::new();
+        let mut known: Map<usize, u32> = Map::default();
+        let (mut x0, mut x1, mut y0, mut y1) = (i64::MAX, i64::MIN, i64::MAX, i64::MIN);
+        for (k, value) in pixels.iter() {
+            let (ci, ri): (i64, i64) = k.extract()?;
+            x0 = x0.min(ci);
+            x1 = x1.max(ci);
+            y0 = y0.min(ri);
+            y1 = y1.max(ri);
+            let pair = value.downcast::<PyTuple>()?;
+            let glyph = pair.get_item(0)?;
+            let style = pair.get_item(1)?;
+            let glyph_text = glyph.downcast::<PyString>()?.to_cow()?;
+            let style_text = style.downcast::<PyString>()?.to_cow()?;
+            let sid = self.learn(py, &style_text, owner)?;
+            let mut id_of = |ptr: usize, text: &str| -> u32 {
+                *known.entry(ptr).or_insert_with(|| {
+                    strings.push(text.to_string());
+                    (strings.len() - 1) as u32
+                })
+            };
+            let gid = id_of(glyph.as_ptr() as usize, &glyph_text);
+            let stid = id_of(style.as_ptr() as usize, &style_text);
+            let blank = &*glyph_text == " ";
+            cells.push(PCell { ci, ri, glyph: gid, style: stid, sid, plain: blank && !self.plist[sid].hasbg, blank });
+        }
+        let made = Arc::new(Parsed { _keep: pixels.clone().unbind(), len: pixels.len(), cells, strings, x0, x1, y0, y1 });
+        if self.cache.len() >= 256 {
+            self.cache.clear();
+        }
+        self.cache.insert(key, made.clone());
+        Ok(made)
+    }
+
     fn level(&mut self, py: Python<'_>, light: &LightData, dx: f64, dy: f64) -> PyResult<f64> {
         let (qx, qy) = light.foot(dx, dy);
         let dx = dx - qx;
@@ -288,17 +334,20 @@ impl Shader {
         Ok(amount)
     }
 
-    fn learn(&mut self, py: Python<'_>, style: &str, owner: &Bound<'_, PyAny>) -> PyResult<()> {
-        if self.styles.contains_key(style) {
-            return Ok(());
+    fn learn(&mut self, py: Python<'_>, style: &str, owner: &Bound<'_, PyAny>) -> PyResult<usize> {
+        if let Some(&found) = self.styles.get(style) {
+            return Ok(found);
         }
         type Row = (Option<f64>, bool, Option<f64>, Option<(f64, f64, f64)>, Option<String>, Option<(f64, f64, f64)>, String, bool);
         let (fa, back, ba, fg, fgtext, bg, base, hasbg): Row = self.parts.bind(py).call1((style, owner))?.extract()?;
-        if self.styles.len() >= 8192 {
+        if self.plist.len() >= 8192 {
             self.styles.clear();
+            self.plist.clear();
+            self.cache.clear();
         }
-        self.styles.insert(style.to_string(), Parts { fa, back, ba, fg, fgtext, bg, base, hasbg, dark: [None, None] });
-        Ok(())
+        self.plist.push(Parts { fa, back, ba, fg, fgtext, bg, base, hasbg, dark: [None, None] });
+        self.styles.insert(style.to_string(), self.plist.len() - 1);
+        Ok(self.plist.len() - 1)
     }
 }
 
@@ -333,11 +382,93 @@ fn rebake(reference: (f64, f64, f64), source: (i64, i64, i64), alpha: f64) -> (i
     (channel(reference.0, source.0), channel(reference.1, source.1), channel(reference.2, source.2))
 }
 
+struct PCell {
+    ci: i64,
+    ri: i64,
+    glyph: u32,
+    style: u32,
+    sid: usize,
+    plain: bool,
+    blank: bool,
+}
+
+struct Parsed {
+    _keep: Py<PyDict>,
+    len: usize,
+    cells: Vec<PCell>,
+    strings: Vec<String>,
+    x0: i64,
+    x1: i64,
+    y0: i64,
+    y1: i64,
+}
+
+struct Table {
+    offset: u32,
+    strings: Vec<String>,
+    known: Map<usize, u32>,
+}
+
+impl Table {
+    fn id(&mut self, ptr: usize, text: &str) -> u32 {
+        if let Some(&id) = self.known.get(&ptr) {
+            return id;
+        }
+        let id = self.offset + self.strings.len() as u32;
+        self.strings.push(text.to_string());
+        self.known.insert(ptr, id);
+        id
+    }
+
+    fn push(&mut self, text: String) -> u32 {
+        self.strings.push(text);
+        self.offset + (self.strings.len() - 1) as u32
+    }
+}
+
+fn emit_rows(grid: &[(u32, u32)], base: &[String], extra: &[String], width: usize, height: usize, reset: &str) -> String {
+    let at = |id: u32| -> &str {
+        let id = id as usize;
+        if id < base.len() { base[id].as_str() } else { extra[id - base.len()].as_str() }
+    };
+    let mut out = String::new();
+    for r in 0..height {
+        if r > 0 {
+            out.push('\n');
+        }
+        let mut prev: &str = "";
+        for c in 0..width {
+            let (ch, style) = grid[r * width + c];
+            if ch != u32::MAX {
+                let style = at(style);
+                if style != prev {
+                    if !prev.is_empty() {
+                        out.push_str(reset);
+                    }
+                    out.push_str(style);
+                    prev = style;
+                }
+                out.push_str(at(ch));
+            } else {
+                if !prev.is_empty() {
+                    out.push_str(reset);
+                    prev = "";
+                }
+                out.push(' ');
+            }
+        }
+        if !prev.is_empty() {
+            out.push_str(reset);
+        }
+    }
+    out
+}
+
 #[pymethods]
 impl Shader {
     #[new]
     fn new(hypot: Py<PyAny>, parts: Py<PyAny>, csi: String) -> Self {
-        Shader { styles: Map::default(), distances: Map::default(), hypot, parts, csi }
+        Shader { styles: Map::default(), plist: Vec::new(), cache: Map::default(), distances: Map::default(), hypot, parts, csi }
     }
 
     fn distance(&mut self, py: Python<'_>, dx: f64, dy: f64) -> PyResult<f64> {
@@ -366,20 +497,15 @@ impl Shader {
         ambient: f64,
         back: &Bound<'_, PyAny>,
         front: &Bound<'_, PyAny>,
+        reset: &str,
     ) -> PyResult<PyObject> {
         let (back, front) = match (back.extract::<(f64, f64, f64)>(), front.extract::<(f64, f64, f64)>()) {
             (Ok(back), Ok(front)) => (back, front),
             _ => return Ok(py.None()),
         };
         let held: Vec<Py<LightData>> = lights.extract()?;
-        let (mut x0, mut x1, mut y0, mut y1) = (i64::MAX, i64::MIN, i64::MAX, i64::MIN);
-        for (key, _) in pixels.iter() {
-            let (ci, ri): (i64, i64) = key.extract()?;
-            x0 = x0.min(ci);
-            x1 = x1.max(ci);
-            y0 = y0.min(ri);
-            y1 = y1.max(ri);
-        }
+        let parsed = self.parsed(py, pixels, owner)?;
+        let (x0, x1, y0, y1) = (parsed.x0, parsed.x1, parsed.y0, parsed.y1);
         let left = ox + x0 as f64;
         let right = ox + x1 as f64 + 1.0;
         let top = oy - y0 as f64;
@@ -396,22 +522,24 @@ impl Shader {
         if lights.is_empty() && ambient >= 1.0 {
             return Ok(false.into_py(py));
         }
-        let mut cells: Vec<(Bound<'_, PyAny>, Bound<'_, PyAny>, Option<Bound<'_, PyTuple>>)> = Vec::with_capacity(pixels.len());
+        let width = (x1 - x0 + 1) as usize;
+        let height = (y1 - y0 + 1) as usize;
+        if width.checked_mul(height).map_or(true, |n| n > 50_000_000) {
+            return Ok(py.None());
+        }
+        let mut grid: Vec<(u32, u32)> = vec![(u32::MAX, 0); width * height];
+        let mut table = Table { offset: parsed.strings.len() as u32, strings: Vec::new(), known: Map::default() };
         let mut changed = false;
-        for (key, value) in pixels.iter() {
-            let (ci, ri): (i64, i64) = key.extract()?;
-            let pair = value.downcast::<PyTuple>()?;
-            let glyph = pair.get_item(0)?;
-            let style = pair.get_item(1)?;
-            let glyph_text = glyph.downcast::<PyString>()?.to_cow()?;
-            let style_text = style.downcast::<PyString>()?.to_cow()?;
-            self.learn(py, &style_text, owner)?;
-            let parts = &self.styles[&*style_text];
-            let blank = &*glyph_text == " ";
-            if blank && !parts.hasbg {
-                cells.push((key, value, None));
+        for cell in &parsed.cells {
+            let (ci, ri) = (cell.ci, cell.ri);
+            let blank = cell.blank;
+            let slot = (ri - y0) as usize * width + (ci - x0) as usize;
+            let glyph_id = cell.glyph;
+            if cell.plain {
+                grid[slot] = (glyph_id, cell.style);
                 continue;
             }
+            let parts = &self.plist[cell.sid];
             if parts.fa.map_or(false, |a| !a.is_finite()) || parts.ba.map_or(false, |a| !a.is_finite()) {
                 return Ok(py.None());
             }
@@ -432,7 +560,7 @@ impl Shader {
             let sum = ambient + total;
             let level = if sum < 1.0 { sum } else { 1.0 };
             if level >= 1.0 && total <= 0.0 {
-                cells.push((key, value, None));
+                grid[slot] = (glyph_id, cell.style);
                 continue;
             }
             let (tint, amount) = if total > 0.0 {
@@ -441,13 +569,12 @@ impl Shader {
             } else {
                 (None, 0.0)
             };
-            let parts = &self.styles[&*style_text];
+            let parts = &self.plist[cell.sid];
             let unlit = total <= 0.0;
             if unlit {
                 if let Some(d) = &parts.dark[blank as usize] {
                     if d.level == level && d.back == back && d.front == front {
-                        let fresh = PyTuple::new_bound(py, [glyph, d.text.bind(py).clone().into_any()]);
-                        cells.push((key, value, Some(fresh)));
+                        grid[slot] = (glyph_id, table.id(d.text.as_ptr() as usize, &d.plain));
                         changed = true;
                         continue;
                     }
@@ -482,24 +609,14 @@ impl Shader {
             }
             let text = PyString::new_bound(py, &out);
             if unlit {
-                if let Some(parts) = self.styles.get_mut(&*style_text) {
-                    parts.dark[blank as usize] = Some(Dark { level, back, front, text: text.clone().unbind() });
-                }
+                self.plist[cell.sid].dark[blank as usize] = Some(Dark { plain: out.clone(), level, back, front, text: text.clone().unbind() });
             }
-            let fresh = PyTuple::new_bound(py, [glyph, text.into_any()]);
-            cells.push((key, value, Some(fresh)));
+            grid[slot] = (glyph_id, table.push(out));
             changed = true;
         }
         if !changed {
             return Ok(false.into_py(py));
         }
-        let shaded = PyDict::new_bound(py);
-        for (key, value, fresh) in cells {
-            match fresh {
-                Some(fresh) => shaded.set_item(key, fresh)?,
-                None => shaded.set_item(key, value)?,
-            }
-        }
-        Ok((shaded, x0, x1, y0, y1).into_py(py))
+        Ok(emit_rows(&grid, &parsed.strings, &table.strings, width, height, reset).into_py(py))
     }
 }

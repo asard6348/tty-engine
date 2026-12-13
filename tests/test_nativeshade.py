@@ -140,6 +140,19 @@ class ShadeParityTests(unittest.TestCase):
         self.assertGreater(self.counts["changed"], 300)
         self.assertEqual(self.counts["fallback"], 0)
 
+    def test_changing_text_is_not_served_from_a_stale_parse(self):
+        rng, sc, objs = random_scene(3)
+        lamp = sc.obj().create("*", 0, 0, dynamic=False, solid=False, light={"radius": 12})
+        target = sc.obj().create("##\n##", -1, 1, dynamic=False, solid=False)
+        sc.ambient = 0.3
+        texts = ["##\n##", "\x1b[31m@@\x1b[0m#\n #", "\x1b[1100m\x1b[38;2;9;9;9m%%\x1b[0m", "x", "\x1b[44m  \x1b[0m\nab\ncd", "##\n##"]
+        for step in range(30):
+            target.transform.text = texts[step % len(texts)] if step % 7 else texts[(step * 3) % len(texts)]
+            lamp.transform.x += 1
+            sc.tick(True)
+            self.both(sc, target, "step %d" % step)
+        self.assertGreater(self.counts["changed"], 10)
+
     def test_changed_light_settings_are_picked_up(self):
         rng, sc, objs = random_scene(7)
         lamp = sc.obj().create("*", 0, 0, dynamic=False, solid=False, light={"radius": 15})

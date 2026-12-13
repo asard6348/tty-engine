@@ -59,6 +59,7 @@
 - Lighting of text with transparency (alpha colours, e.g. fading effects and translucent sprites) now runs in the native shader instead of falling back to Python, with identical output. Scenes with many translucent lit objects shade several times faster.
 - Faster native lighting of large objects: lights skip cells outside their radius before any distance work, and cells that no light reaches reuse the already built style string. Output is identical.
 - Parsing of styled text into pixels and into compositor cells now runs natively, about 1.5 times faster per call, with identical results; custom escape patterns and output wrappers keep using the Python parser.
+- The native shader keeps parsed text in Rust and returns finished rows directly, roughly halving its per-cell cost on large lit objects. Output is identical.
 
 ## 0.2.4
 

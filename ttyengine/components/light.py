@@ -754,11 +754,11 @@ class light(_lerpable, _keyed):
         ox, oy = t._origin()
         if _nat is not None and place is None and pixels and not scene.projected() and scene.compositor.native:
             found = _shader().shade(pixels, t, ox, oy, id(obj), [l._packed() for l in lights],
-                                    ambient, tuple(scene.bgcolor), tuple(scene.fgcolor))
+                                    ambient, tuple(scene.bgcolor), tuple(scene.fgcolor), ansi.RESET)
             if found is False:
                 return text
             if found is not None:
-                return t.build_rows(*found)
+                return found
         if lights and pixels and place is None:
             cols = [k[0] for k in pixels]
             rows = [k[1] for k in pixels]
