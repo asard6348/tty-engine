@@ -210,6 +210,14 @@ struct Parts {
     bg: Option<(f64, f64, f64)>,
     base: String,
     hasbg: bool,
+    dark: [Option<Dark>; 2],
+}
+
+struct Dark {
+    level: f64,
+    back: (f64, f64, f64),
+    front: (f64, f64, f64),
+    text: Py<PyString>,
 }
 
 #[pyclass(module = "ttyengine._native")]
@@ -226,6 +234,10 @@ impl Shader {
         let (qx, qy) = light.foot(dx, dy);
         let dx = dx - qx;
         let dy = dy - qy;
+        let far = light.radius * (1.0 + 1e-9);
+        if dx.abs() > far || dy.abs() > far {
+            return Ok(0.0);
+        }
         let dist = self.distance(py, dx, dy)?;
         if dist >= light.radius {
             return Ok(0.0);
@@ -285,7 +297,7 @@ impl Shader {
         if self.styles.len() >= 8192 {
             self.styles.clear();
         }
-        self.styles.insert(style.to_string(), Parts { fa, back, ba, fg, fgtext, bg, base, hasbg });
+        self.styles.insert(style.to_string(), Parts { fa, back, ba, fg, fgtext, bg, base, hasbg, dark: [None, None] });
         Ok(())
     }
 }
@@ -430,6 +442,17 @@ impl Shader {
                 (None, 0.0)
             };
             let parts = &self.styles[&*style_text];
+            let unlit = total <= 0.0;
+            if unlit {
+                if let Some(d) = &parts.dark[blank as usize] {
+                    if d.level == level && d.back == back && d.front == front {
+                        let fresh = PyTuple::new_bound(py, [glyph, d.text.bind(py).clone().into_any()]);
+                        cells.push((key, value, Some(fresh)));
+                        changed = true;
+                        continue;
+                    }
+                }
+            }
             let mut out = parts.base.clone();
             let mut bgnew = back;
             if let Some(bg) = parts.bg {
@@ -457,7 +480,13 @@ impl Shader {
             } else if let Some(text) = &parts.fgtext {
                 out.push_str(text);
             }
-            let fresh = PyTuple::new_bound(py, [glyph, PyString::new_bound(py, &out).into_any()]);
+            let text = PyString::new_bound(py, &out);
+            if unlit {
+                if let Some(parts) = self.styles.get_mut(&*style_text) {
+                    parts.dark[blank as usize] = Some(Dark { level, back, front, text: text.clone().unbind() });
+                }
+            }
+            let fresh = PyTuple::new_bound(py, [glyph, text.into_any()]);
             cells.push((key, value, Some(fresh)));
             changed = true;
         }

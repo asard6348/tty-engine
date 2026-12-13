@@ -45,6 +45,9 @@ class Spy:
         self.counts = counts
         self.RotateSource = real.RotateSource
 
+    def __getattr__(self, name):
+        return getattr(self.real, name)
+
     def rotate_rows(self, *args):
         found = self.real.rotate_rows(*args)
         self.counts["fallback" if found is None else "native"] += 1

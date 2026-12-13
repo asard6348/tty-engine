@@ -57,6 +57,8 @@
 - Faster physics ticks with many moving bodies, identical results: with the native core built, a tick steps every moving body and writes the results back in one call into Rust instead of one Python call per body. Bodies whose step needs Python (touch callbacks, unsupported shapes), objects with a replaced `physics()` method, remote objects and scenes with solid axes still take the previous path.
 - Native physics no longer re-syncs the whole scene after every impure touch callback or whenever an object is created or removed: it checks scene settings, and only syncs new and changed bodies. Bodies the native step cannot handle (joints, extra `onchange` listeners) are no longer re-synced on every step. In a scene with jointed bodies and callbacks the native core used to cost more than pure Python; it now costs about the same or less.
 - Lighting of text with transparency (alpha colours, e.g. fading effects and translucent sprites) now runs in the native shader instead of falling back to Python, with identical output. Scenes with many translucent lit objects shade several times faster.
+- Faster native lighting of large objects: lights skip cells outside their radius before any distance work, and cells that no light reaches reuse the already built style string. Output is identical.
+- Parsing of styled text into pixels and into compositor cells now runs natively, about 1.5 times faster per call, with identical results; custom escape patterns and output wrappers keep using the Python parser.
 
 ## 0.2.4
 

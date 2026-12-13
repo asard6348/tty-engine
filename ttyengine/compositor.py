@@ -37,6 +37,20 @@ def kind(active):
     return found
 
 
+_parsers = []
+
+
+def _parser():
+    if not _parsers:
+        _parsers.append(_nat.Parser())
+    return _parsers[0]
+
+
+def _styler(active):
+    shape = kind(active)
+    return shape, (alphamark.sub('', active) if shape else active)
+
+
 def clamp(color):
     return tuple(max(0, min(255, int(round(v)))) for v in color)
 
@@ -276,6 +290,10 @@ class Compositor:
 
     @staticmethod
     def parse(scene, text, spaces):
+        if _nat is not None and type(text) is str and scene.recomp is ansi.SEQUENCE and not ansi.wrapped() and scene.compositor.native:
+            made = _parser().parse(text, Compositor.bgstyle(scene.bgcolor), bool(spaces), ansi.RESETS[0], ansi.RESETS[1], ansi.CSI, _styler)
+            if made is not None:
+                return made
         bg = Compositor.bgstyle(scene.bgcolor)
         rows = []
         for row in text.split('\n'):

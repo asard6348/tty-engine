@@ -623,6 +623,12 @@ class transform(_change_callback, _lerpable, _keyed):
     def parse_pixels(self, text):
         if self._parse_pixels_key is not None and self._parse_pixels_key == text:
             return self._parse_pixels_val
+        if _nat is not None and type(text) is str and self.scene.recomp is ansi.SEQUENCE and not ansi.wrapped() and self.scene.compositor.native:
+            made = _nat.parse_pixels(text, ansi.RESET)
+            if made is not None:
+                self.__dict__['_parse_pixels_key'] = text
+                self.__dict__['_parse_pixels_val'] = made
+                return made
         pixels = {}
         current_style = ''
         for ri, line in enumerate(text.splitlines()):
