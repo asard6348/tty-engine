@@ -1,5 +1,13 @@
 from .shared import _HOLD, _argslen, _closure_refs
 
+import os
+try:
+    from .. import _native as _nat
+except ImportError:
+    _nat = None
+if os.environ.get('TTYENGINE_PURE'):
+    _nat = None
+
 class _metainit(type):
     def __new__(mcs, name, bases, attrs, **kwargs):
         init_val = kwargs.pop('init', None)
@@ -21,6 +29,9 @@ class _change_callback(metaclass=_metainit, init='_chinit'):
         self._changing = False
         def cln():
             discarded = self.obj
+            if _nat is not None:
+                _nat.scrub_callbacks(self.obj.scene.objs, self.__class__.__name__, discarded)
+                return
             for other in self.obj.scene.objs:
                 com = getattr(other, self.__class__.__name__, None)
                 if other is discarded or not com or not hasattr(com, '_onchangecb'):

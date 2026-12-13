@@ -1,5 +1,5 @@
 use pyo3::prelude::*;
-use pyo3::types::PyList;
+use pyo3::types::{PyDict, PyList};
 use pyo3::exceptions::PyValueError;
 use pyo3::{PyTraverseError, PyVisit};
 
@@ -275,6 +275,66 @@ impl Grid {
     }
 }
 
+
+#[pyfunction]
+fn scrub_callbacks(py: Python<'_>, objs: &Bound<'_, PyAny>, name: &Bound<'_, PyAny>, discarded: &Bound<'_, PyAny>) -> PyResult<()> {
+    let attr = pyo3::intern!(py, "_onchangecb");
+    let closure = pyo3::intern!(py, "__closure__");
+    let cell = pyo3::intern!(py, "cell_contents");
+    let refs = |cb: &Bound<'_, PyAny>| -> PyResult<bool> {
+        let cells = cb.getattr(closure)?;
+        if !cells.is_truthy()? {
+            return Ok(false);
+        }
+        for item in cells.iter()? {
+            match item?.getattr(cell) {
+                Ok(inner) => {
+                    if inner.is(discarded) {
+                        return Ok(true);
+                    }
+                }
+                Err(err) if err.is_instance_of::<pyo3::exceptions::PyValueError>(py) => {}
+                Err(err) => return Err(err),
+            }
+        }
+        Ok(false)
+    };
+    for other in objs.iter()? {
+        let other = other?;
+        let com = match other.getattr(name.downcast::<pyo3::types::PyString>()?) {
+            Ok(found) => found,
+            Err(err) if err.is_instance_of::<pyo3::exceptions::PyAttributeError>(py) => continue,
+            Err(err) => return Err(err),
+        };
+        if other.is(discarded) || com.is_none() || !com.is_truthy()? {
+            continue;
+        }
+        let held = match com.getattr(attr) {
+            Ok(found) => found,
+            Err(err) if err.is_instance_of::<pyo3::exceptions::PyAttributeError>(py) => continue,
+            Err(err) => return Err(err),
+        };
+        let held = held.downcast_into::<PyDict>()?;
+        let mut hit = false;
+        for (cb, _) in held.iter() {
+            if refs(&cb)? {
+                hit = true;
+                break;
+            }
+        }
+        if hit {
+            let fresh = PyDict::new_bound(py);
+            for (cb, par) in held.iter() {
+                if !refs(&cb)? {
+                    fresh.set_item(cb, par)?;
+                }
+            }
+            com.setattr(attr, fresh)?;
+        }
+    }
+    Ok(())
+}
+
 #[pymodule]
 fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Grid>()?;
@@ -287,6 +347,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<raster::RotateSource>()?;
     m.add_function(wrap_pyfunction!(raster::rotate_rows, m)?)?;
     m.add_function(wrap_pyfunction!(raster::round_places, m)?)?;
+    m.add_function(wrap_pyfunction!(scrub_callbacks, m)?)?;
     m.add_function(wrap_pyfunction!(fit_rows, m)?)?;
     m.add_function(wrap_pyfunction!(contact_normal, m)?)?;
     m.add_function(wrap_pyfunction!(mtv, m)?)?;
