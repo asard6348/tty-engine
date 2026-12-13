@@ -202,7 +202,9 @@ impl LightData {
 }
 
 struct Parts {
-    alpha: bool,
+    fa: Option<f64>,
+    back: bool,
+    ba: Option<f64>,
     fg: Option<(f64, f64, f64)>,
     fgtext: Option<String>,
     bg: Option<(f64, f64, f64)>,
@@ -278,12 +280,12 @@ impl Shader {
         if self.styles.contains_key(style) {
             return Ok(());
         }
-        type Row = (bool, Option<(f64, f64, f64)>, Option<String>, Option<(f64, f64, f64)>, String, bool);
-        let (alpha, fg, fgtext, bg, base, hasbg): Row = self.parts.bind(py).call1((style, owner))?.extract()?;
+        type Row = (Option<f64>, bool, Option<f64>, Option<(f64, f64, f64)>, Option<String>, Option<(f64, f64, f64)>, String, bool);
+        let (fa, back, ba, fg, fgtext, bg, base, hasbg): Row = self.parts.bind(py).call1((style, owner))?.extract()?;
         if self.styles.len() >= 8192 {
             self.styles.clear();
         }
-        self.styles.insert(style.to_string(), Parts { alpha, fg, fgtext, bg, base, hasbg });
+        self.styles.insert(style.to_string(), Parts { fa, back, ba, fg, fgtext, bg, base, hasbg });
         Ok(())
     }
 }
@@ -301,6 +303,22 @@ fn blend(base: (f64, f64, f64), back: (f64, f64, f64), level: f64, tint: Option<
         channel(base.1, back.1, tint.map(|t| t.1)),
         channel(base.2, back.2, tint.map(|t| t.2)),
     )
+}
+
+fn unbake(baked: (f64, f64, f64), reference: (f64, f64, f64), alpha: f64) -> (f64, f64, f64) {
+    if alpha <= 0.0 {
+        return baked;
+    }
+    (
+        (baked.0 - reference.0 * (1.0 - alpha)) / alpha,
+        (baked.1 - reference.1 * (1.0 - alpha)) / alpha,
+        (baked.2 - reference.2 * (1.0 - alpha)) / alpha,
+    )
+}
+
+fn rebake(reference: (f64, f64, f64), source: (i64, i64, i64), alpha: f64) -> (i64, i64, i64) {
+    let channel = |r: f64, v: i64| (py_round(r * (1.0 - alpha) + v as f64 * alpha) as i64).clamp(0, 255);
+    (channel(reference.0, source.0), channel(reference.1, source.1), channel(reference.2, source.2))
 }
 
 #[pymethods]
@@ -382,7 +400,7 @@ impl Shader {
                 cells.push((key, value, None));
                 continue;
             }
-            if parts.alpha {
+            if parts.fa.map_or(false, |a| !a.is_finite()) || parts.ba.map_or(false, |a| !a.is_finite()) {
                 return Ok(py.None());
             }
             let cx = ox + ci as f64 + 0.5;
@@ -413,12 +431,28 @@ impl Shader {
             };
             let parts = &self.styles[&*style_text];
             let mut out = parts.base.clone();
+            let mut bgnew = back;
             if let Some(bg) = parts.bg {
-                let (r, g, b) = blend(bg, back, level, tint, amount);
-                out.push_str(&format!("{}48;2;{};{};{}m", self.csi, r, g, b));
+                let made = match parts.ba {
+                    Some(a) => {
+                        let source = blend(unbake(bg, back, a), back, level, tint, amount);
+                        rebake(back, source, a)
+                    }
+                    None => blend(bg, back, level, tint, amount),
+                };
+                bgnew = (made.0 as f64, made.1 as f64, made.2 as f64);
+                out.push_str(&format!("{}48;2;{};{};{}m", self.csi, made.0, made.1, made.2));
             }
             if !blank {
-                let (r, g, b) = blend(parts.fg.unwrap_or(front), back, level, tint, amount);
+                let fg = parts.fg.unwrap_or(front);
+                let (r, g, b) = match parts.fa {
+                    Some(a) => {
+                        let (old, new) = if parts.back || parts.bg.is_none() { (back, back) } else { (parts.bg.unwrap(), bgnew) };
+                        let source = blend(unbake(fg, old, a), back, level, tint, amount);
+                        rebake(new, source, a)
+                    }
+                    None => blend(fg, back, level, tint, amount),
+                };
                 out.push_str(&format!("{}38;2;{};{};{}m", self.csi, r, g, b));
             } else if let Some(text) = &parts.fgtext {
                 out.push_str(text);

@@ -345,7 +345,8 @@ class WorldParityTests(unittest.TestCase):
         self.assertEqual(marked[0], plain[0])
         self.assertEqual(marked[1], plain[1])
         self.assertGreater(marked[1], 0)
-        self.assertLess(marked[2], plain[2])
+        self.assertLessEqual(marked[2], plain[2])
+        self.assertLessEqual(plain[2], 2)
 
 
 class PureCallbackTests(unittest.TestCase):

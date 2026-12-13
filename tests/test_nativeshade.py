@@ -113,7 +113,32 @@ class ShadeParityTests(unittest.TestCase):
                     obj.transform.x += rng.choice([-2, -1, 1, 2, 0.5])
         self.assertGreater(self.counts["changed"], 10000)
         self.assertGreater(self.counts["unchanged"], 1000)
-        self.assertGreater(self.counts["fallback"], 100)
+        self.assertEqual(self.counts["fallback"], 0)
+
+
+    def test_alpha_styles_match_python(self):
+        rng = random.Random(11)
+        marks = ["", "\x1b[1100m", "\x1b[1255m", "\x1b[1000m", "\x1b[1400m", "\x1b[1300m", "\x1b[1700m", "\x1b[1600m", "\x1b[1900m"]
+        colors = ["", "\x1b[38;2;200;40;90m", "\x1b[48;2;20;120;220m", "\x1b[38;2;250;250;10m\x1b[48;2;5;5;5m"]
+        seen = 0
+        for seed in range(300):
+            rng = random.Random(seed)
+            sc = scene_mod.Scene()
+            sc.termx, sc.termy, sc.dimx, sc.dimy = 100, 40, 100, 40
+            sc.camx, sc.camy, sc.gravity, sc.ambient = -50, 20, (0, 0), rng.choice([0, 0.3, 0.8])
+            if rng.random() < 0.4:
+                sc.bgcolor = rng.choice([(16, 32, 48), (255, 255, 255)])
+            targets = []
+            for i in range(6):
+                text = "".join(rng.choice(colors) + rng.choice(marks) + rng.choice(["#", " ", "@"]) + "\x1b[0m" for _ in range(rng.randint(2, 6)))
+                targets.append(sc.obj().create(text, rng.randint(-8, 8), i, dynamic=False, solid=False))
+            for _ in range(rng.randint(1, 3)):
+                sc.obj().create("*", rng.randint(-10, 10), rng.randint(-3, 8), dynamic=False, solid=False, light=settings(rng))
+            sc.tick(True)
+            for i, obj in enumerate(targets):
+                self.both(sc, obj, "seed %d object %d" % (seed, i))
+        self.assertGreater(self.counts["changed"], 300)
+        self.assertEqual(self.counts["fallback"], 0)
 
     def test_changed_light_settings_are_picked_up(self):
         rng, sc, objs = random_scene(7)

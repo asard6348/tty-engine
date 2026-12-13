@@ -36,7 +36,7 @@ def _shade_parts(style, t):
     if parts is None:
         parts = _style_parts(style)
     fa, back, ba, fgfound, fgtext, bgfound, base = parts
-    return (fa is not None or ba is not None, fgfound, fgtext, bgfound, base,
+    return (fa, back, ba, fgfound, fgtext, bgfound, base,
             bool(style) and t._has_background(style))
 
 def _shader():

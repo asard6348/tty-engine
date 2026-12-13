@@ -55,6 +55,8 @@
 - Faster `Scene.tick` with many objects, identical behaviour: the tick no longer visits every physics body and every transform to find the few that move or fade. The scene keeps a cached list of dynamic bodies and of transforms with an active fade or animation, refreshed when objects are added or removed, `dynamic` is switched, or a fade or `animate` is started.
 - Faster rendering of moving objects with identical output: with the native core built, objects that only changed position (plain text, no tint, no lighting) are tracked by the Rust compositor store directly, without the Python per-object state update.
 - Faster physics ticks with many moving bodies, identical results: with the native core built, a tick steps every moving body and writes the results back in one call into Rust instead of one Python call per body. Bodies whose step needs Python (touch callbacks, unsupported shapes), objects with a replaced `physics()` method, remote objects and scenes with solid axes still take the previous path.
+- Native physics no longer re-syncs the whole scene after every impure touch callback or whenever an object is created or removed: it checks scene settings, and only syncs new and changed bodies. Bodies the native step cannot handle (joints, extra `onchange` listeners) are no longer re-synced on every step. In a scene with jointed bodies and callbacks the native core used to cost more than pure Python; it now costs about the same or less.
+- Lighting of text with transparency (alpha colours, e.g. fading effects and translucent sprites) now runs in the native shader instead of falling back to Python, with identical output. Scenes with many translucent lit objects shade several times faster.
 
 ## 0.2.4
 

@@ -64,7 +64,6 @@ class physics(_change_callback, _lerpable, _keyed):
             sc._nat_slots.pop(slot, None)
             sc._nat_ids.pop(id(self.obj), None)
             sc._nat_dirty.discard(self)
-            sc._nat_stale = True
         self.scene.solids = [s for s in self.scene.solids if s is not self.obj]
         discarded = self.obj
         for other in self.scene.objs:
@@ -149,6 +148,7 @@ class physics(_change_callback, _lerpable, _keyed):
                 sc._nat_bodies = []
                 sc._nat_live = False
                 sc._nat_stale = True
+                sc._nat_grow = False
             self._nd = sc._nat_dirty
 
     @property
@@ -157,6 +157,7 @@ class physics(_change_callback, _lerpable, _keyed):
     @solid.setter
     def solid(self, value):
         self._solid = value
+        self._nat_note()
         if value:
             if not any(o is self.obj for o in self.scene.solids):
                 self.scene.solids.append(self.obj)
@@ -1364,6 +1365,16 @@ class physics(_change_callback, _lerpable, _keyed):
         if abs(self._yvel) < 1e-9: self._yvel = 0
         if abs(self._avel) < 1e-9: self._avel = 0
 
+    def _nat_capable(self):
+        t = self.t
+        mass = self._mass
+        return (len(self.gravity) == 2
+                and getattr(self.obj, 'joint', None) is None and len(t._onchangecb) == 1
+                and self._ncbs[0] in t._onchangecb
+                and not self._onchangecb and not any(self._ev)
+                and isinstance(mass, (int, float)) and mass > 0 and self.precision > 0
+                and -_NAT_LIMIT < t.x < _NAT_LIMIT and -_NAT_LIMIT < t.y < _NAT_LIMIT)
+
     def _nsync(self, w):
         sc = self.scene
         t = self.t
@@ -1389,12 +1400,7 @@ class physics(_change_callback, _lerpable, _keyed):
         mass = self._mass
         bt = self.bouncethreshold
         obj = self.obj
-        ok = (len(g) == 2
-              and getattr(obj, 'joint', None) is None and len(t._onchangecb) == 1
-              and self._ncbs[0] in t._onchangecb
-              and not self._onchangecb and not any(self._ev)
-              and isinstance(mass, (int, float)) and mass > 0 and self.precision > 0
-              and -_NAT_LIMIT < t.x < _NAT_LIMIT and -_NAT_LIMIT < t.y < _NAT_LIMIT)
+        ok = self._nat_capable()
         ids = sc._nat_ids
         held = getattr(obj, '_ghosts', None) or ()
         calls = False
@@ -1461,10 +1467,15 @@ class physics(_change_callback, _lerpable, _keyed):
         if not sc.__dict__.get('_nat_live') or sc._solidaxes:
             return 0
         w = sc._nat_world
-        if sc._nat_stale or sc._nat_dirty:
-            _nat_flush(sc, w)
         if self._nslot is None:
+            if sc._nat_stale or sc._nat_grow or sc._nat_dirty:
+                _nat_flush(sc, w)
+            if self._nslot is None:
+                return 0
+        elif self._nok is False and not sc._nat_stale and not sc._nat_grow and not self._nat_capable():
             return 0
+        elif sc._nat_stale or sc._nat_grow or sc._nat_dirty:
+            _nat_flush(sc, w)
         found = w.step(self._nslot)
         if found is None:
             return 0
@@ -1477,7 +1488,9 @@ class physics(_change_callback, _lerpable, _keyed):
         if not sc.__dict__.get('_nat_live') or sc._solidaxes:
             return False
         w = sc._nat_world
-        if sc._nat_stale or sc._nat_dirty:
+        if self._nslot is not None and self._nok is False and not sc._nat_stale and not sc._nat_grow and not self._nat_capable():
+            return False
+        if sc._nat_stale or sc._nat_grow or sc._nat_dirty:
             _nat_flush(sc, w)
         ids = sc._nat_ids
         touched = [ids[i] for i in self._touched if i in ids]
@@ -1492,14 +1505,14 @@ class physics(_change_callback, _lerpable, _keyed):
         degrees = self.avel / self.mass
         aborted = bool(degrees) and self._rotate(degrees)
         if _CB[0] != before:
-            sc._nat_stale = True
+            _nat_check(sc)
         if aborted:
             return
         if not self._nat_finish():
             self._depenetrate()
             self._probe()
             if _CB[0] != before:
-                sc._nat_stale = True
+                _nat_check(sc)
 
     def _nat_resume(self, found):
         physics._running += 1
@@ -1523,7 +1536,7 @@ class physics(_change_callback, _lerpable, _keyed):
             before = _CB[0]
             self._physics(axises)
             if _CB[0] != before and sc.__dict__.get('_nat_live'):
-                sc._nat_stale = True
+                _nat_check(sc)
         finally:
             physics._running -= 1
 
@@ -1707,11 +1720,40 @@ def _nat_flush(sc, w):
     if sc._nat_stale:
         _nat_refresh(sc, w)
         return
+    if sc._nat_grow:
+        _nat_regrow(sc, w)
+        return
     dirty = sc._nat_dirty
     for p in list(dirty):
         if p._nslot is None:
-            _nat_refresh(sc, w)
+            _nat_regrow(sc, w)
             return
+        p._nsync(w)
+    dirty.clear()
+
+
+def _nat_regrow(sc, w):
+    key, snap, phys = sc._roster()[:3]
+    fresh = []
+    for i in phys:
+        p = getattr(snap[i], 'physics', None)
+        if p is not None and p._nslot is None:
+            p._nslot = w.alloc()
+            p._nspans = None
+            sc._nat_slots[p._nslot] = p
+            sc._nat_ids[id(p.obj)] = p._nslot
+            fresh.append(p)
+    for p in fresh:
+        p._nsync(w)
+    order = []
+    for o in sc.solids:
+        p = getattr(o, 'physics', None)
+        if p is not None and p._nslot is not None:
+            order.append(p._nslot)
+    w.set_order(order)
+    sc._nat_grow = False
+    dirty = sc._nat_dirty
+    for p in list(dirty):
         p._nsync(w)
     dirty.clear()
 
@@ -1741,6 +1783,7 @@ def _nat_refresh(sc, w):
     w.set_order(order)
     sc._nat_dirty.clear()
     sc._nat_stale = False
+    sc._nat_grow = False
 
 
 _PINNED = tuple((name, physics.__dict__[name]) for name in ('physics', '_nat_try', '_nat_apply', '_nat_tail', '_nat_resume'))
@@ -1754,18 +1797,33 @@ def _nat_run(sc, objs, start):
     for name, func in _PINNED:
         if table[name] is not func:
             return None
-    if sc._nat_stale or sc._nat_dirty:
+    if sc._nat_stale or sc._nat_grow or sc._nat_dirty:
+        if not sc._nat_stale and not sc._nat_grow and start < len(objs):
+            o = objs[start]
+            phy = getattr(o, 'physics', None)
+            if (phy is not None and phy._nok is False and phy._nslot is not None and not phy._nat_capable()
+                    and phy.dynamic and not o._remote):
+                return (start, 1, None)
         _nat_flush(sc, w)
     return w.step_run(objs, start, sc._nat_slots, sc._broad.stale)
+
+
+def _nat_check(sc):
+    params = (sc.gravity, sc.drag, sc.precision, sc.bouncethreshold)
+    stamp = (params, sc._roster()[0], len(sc.solids), id(sc.solids))
+    old = sc.__dict__.get('_nat_stamp')
+    if stamp != old:
+        sc._nat_stamp = stamp
+        if old is None or old[0] != params:
+            sc._nat_stale = True
+        else:
+            sc._nat_grow = True
 
 
 def _nat_begin(sc):
     if '_nat_world' not in sc.__dict__:
         return
-    stamp = (sc.gravity, sc.drag, sc.precision, sc.bouncethreshold, sc._roster()[0], len(sc.solids), id(sc.solids))
-    if stamp != sc.__dict__.get('_nat_stamp'):
-        sc._nat_stamp = stamp
-        sc._nat_stale = True
+    _nat_check(sc)
     sc._nat_live = True
 
 
