@@ -248,3 +248,83 @@ impl Parser {
         Ok(Some(rows))
     }
 }
+
+#[pyfunction]
+pub fn restyle(py: Python<'_>, text: &Bound<'_, PyString>, styled: &Bound<'_, PyAny>, reset: &str) -> PyResult<Option<String>> {
+    let text = match text.to_cow() {
+        Ok(t) => t,
+        Err(_) => return Ok(None),
+    };
+    let mut styles: Vec<String> = vec![String::new()];
+    let mut ids: Map<String, usize> = Map::default();
+    ids.insert(String::new(), 0);
+    let mut current = 0usize;
+    let mut rows: Vec<Vec<(&str, usize)>> = Vec::new();
+    let mut working = String::new();
+    for line in split_lines(&text) {
+        let mut cells: Vec<(&str, usize)> = Vec::new();
+        for piece in pieces(line) {
+            match piece {
+                Piece::Seq(seq) => {
+                    if seq == reset {
+                        working.clear();
+                    } else {
+                        working.push_str(seq);
+                    }
+                    current = match ids.get(working.as_str()) {
+                        Some(&id) => id,
+                        None => {
+                            styles.push(working.clone());
+                            ids.insert(working.clone(), styles.len() - 1);
+                            styles.len() - 1
+                        }
+                    };
+                }
+                Piece::Text(part) => {
+                    for (at, c) in part.char_indices() {
+                        cells.push((&part[at..at + c.len_utf8()], current));
+                    }
+                }
+            }
+        }
+        rows.push(cells);
+    }
+    let mut made: Vec<Option<String>> = vec![None; styles.len()];
+    let mut out = String::new();
+    for (r, cells) in rows.iter().enumerate() {
+        if r > 0 {
+            out.push('\n');
+        }
+        let last = cells.iter().rposition(|(c, _)| *c != " ");
+        let mut prev: Option<(bool, usize)> = None;
+        let mut prev_text = String::new();
+        for (ci, (ch, id)) in cells.iter().enumerate() {
+            let restyled = last.map_or(false, |l| ci <= l);
+            let key = (restyled, *id);
+            if prev != Some(key) {
+                let shown: &str = if restyled {
+                    if made[*id].is_none() {
+                        made[*id] = Some(styled.call1((styles[*id].as_str(),))?.extract()?);
+                    }
+                    made[*id].as_deref().unwrap()
+                } else {
+                    styles[*id].as_str()
+                };
+                if shown != prev_text.as_str() {
+                    if !prev_text.is_empty() {
+                        out.push_str(reset);
+                    }
+                    out.push_str(shown);
+                    prev_text = shown.to_string();
+                }
+                prev = Some(key);
+            }
+            out.push_str(ch);
+        }
+        if !prev_text.is_empty() {
+            out.push_str(reset);
+        }
+    }
+    let _ = py;
+    Ok(Some(out))
+}

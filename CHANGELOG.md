@@ -61,6 +61,7 @@
 - Parsing of styled text into pixels and into compositor cells now runs natively, about 1.5 times faster per call, with identical results; custom escape patterns and output wrappers keep using the Python parser.
 - The native shader keeps parsed text in Rust and returns finished rows directly, roughly halving its per-cell cost on large lit objects. Output is identical.
 - Discarding an object no longer costs a slow Python scan of the whole scene to drop callbacks that refer to it; the scan runs natively (about 4 times faster), so scenes that create and discard many short-lived objects such as bullets and effects stay smooth.
+- Recolouring of sprites that use fg, bg, alpha or bgalpha effects now runs natively, about 4 times faster per call, with identical output.
 
 ## 0.2.4
 

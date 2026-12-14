@@ -571,6 +571,10 @@ class transform(_change_callback, _lerpable, _keyed):
             self._styled_for = None
             return base
         self._styled_for = (self.scene.bgcolor, self.scene.fgcolor)
+        if _nat is not None and type(base) is str and self.scene.recomp is ansi.SEQUENCE and not ansi.wrapped() and self.scene.compositor.native:
+            made = _nat.restyle(base, self._styled, ansi.RESET)
+            if made is not None:
+                return made
         pixels = self.parse_pixels(base)
         last = {}
         widths = {}
