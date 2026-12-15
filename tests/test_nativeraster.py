@@ -9,7 +9,6 @@ transform_mod = importlib.import_module("ttyengine.components.transform")
 
 FIELDS = (
     "vtext", "_text", "_rotmap", "_rotsize", "_rotorigin", "_ptext", "_pvx", "_pvy", "_pkey", "_rotangle",
-    "_plain_layout",
 )
 STYLES = ["\x1b[31m", "\x1b[38;2;1;2;3m", "\x1b[44m", "\x1b[1;32;45m", "\x1b[48;2;9;9;9m"]
 

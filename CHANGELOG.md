@@ -62,6 +62,8 @@
 - The native shader keeps parsed text in Rust and returns finished rows directly, roughly halving its per-cell cost on large lit objects. Output is identical.
 - Discarding an object no longer costs a slow Python scan of the whole scene to drop callbacks that refer to it; the scan runs natively (about 4 times faster), so scenes that create and discard many short-lived objects such as bullets and effects stay smooth.
 - Recolouring of sprites that use fg, bg, alpha or bgalpha effects now runs natively, about 4 times faster per call, with identical output.
+- Rotating a sprite that uses fg, bg, alpha, bgalpha or fade effects now runs natively too (about 10 times faster per rotation in a measured case), with output identical to the Python path; the native rotation check no longer skips sprites with colour effects.
+- `Transform.extent()` remembers the column scan of the current text, about 2 times faster per call; results are unchanged.
 
 ## 0.2.4
 

@@ -1174,7 +1174,7 @@ class transform(_change_callback, _lerpable, _keyed):
     def _rotate_native(self, angle_degrees):
         plain = self._rtext
         crows = plain.splitlines()
-        if not crows or self._htext != plain or self._keeps_layout():
+        if not crows or self._htext != plain:
             return False
         source = self._native_source(plain)
         shown = source if self._vrtext == plain else self._native_source(self._vrtext)
@@ -1625,15 +1625,21 @@ class transform(_change_callback, _lerpable, _keyed):
         return self.ylen(text) / 2
 
     def extent(self, local=False):
-        rows = self._text.splitlines()
-        cols = [i for row in rows for i, char in enumerate(row) if char != ' ']
+        text = self._text
+        cached = self.__dict__.get('_extcache')
+        if cached is None or cached[0] is not text:
+            rows = text.splitlines()
+            cols = [i for row in rows for i, char in enumerate(row) if char != ' ']
+            cached = (text, (min(cols), max(cols) + 1, len(rows)) if cols else None)
+            self.__dict__['_extcache'] = cached
+        found = cached[1]
         p = self._p
         px, py = (0, 0) if local else (p[0] + self.vx, p[1] + self.vy)
-        if not cols:
+        if found is None:
             return px, py, 0, 0
-        lo, hi = min(cols), max(cols) + 1
-        return (px + (lo + hi) / 2, py - len(rows) / 2,
-                (hi - lo) / 2, len(rows) / 2)
+        lo, hi, count = found
+        return (px + (lo + hi) / 2, py - count / 2,
+                (hi - lo) / 2, count / 2)
 
     def center(self, local=False):
         return self.extent(local)[:2]
