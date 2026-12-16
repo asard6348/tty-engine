@@ -3,6 +3,9 @@ import os
 import re
 from itertools import repeat
 from operator import attrgetter as _attrgetter
+from decimal import Decimal as _plain_decimal
+from .. import exact as _exact
+from ..exact import Dec as _Dec
 from .. import axes as _ax
 from ..projection import spin
 from .shared import _RELIEF, _argslen, _closure_refs, _contact_normal_cells, _contact_point_cells, _impure, _mtv_cells, _offsets, _spread
@@ -92,6 +95,9 @@ class physics(_change_callback, _lerpable, _keyed):
         self._yvel = kwargs.get('yvel', 0)
         self._ev = [kwargs.get(key + 'vel', 0) for key in obj.scene._axes.names[2:]]
         self._avel = kwargs.get('avel', 0)
+        for key in ('_xvel', '_yvel', '_avel'):
+            if self.__dict__[key].__class__ is _plain_decimal:
+                self.__dict__[key] = _Dec(self.__dict__[key])
         self.dynamic = kwargs.get('dynamic', True)
         self.bounciness = kwargs.get('bounciness', 0)
         self.friction = kwargs.get('friction', 0)
@@ -180,6 +186,8 @@ class physics(_change_callback, _lerpable, _keyed):
         return self._xvel
     @xvel.setter
     def xvel(self, value):
+        if value.__class__ is _plain_decimal:
+            value = _Dec(value)
         old = self._xvel
         self._xvel = value
         self._change('xvel', old)
@@ -189,6 +197,8 @@ class physics(_change_callback, _lerpable, _keyed):
         return self._yvel
     @yvel.setter
     def yvel(self, value):
+        if value.__class__ is _plain_decimal:
+            value = _Dec(value)
         old = self._yvel
         self._yvel = value
         self._change('yvel', old)
@@ -198,6 +208,8 @@ class physics(_change_callback, _lerpable, _keyed):
         return self._avel
     @avel.setter
     def avel(self, value):
+        if value.__class__ is _plain_decimal:
+            value = _Dec(value)
         old = self._avel
         self._avel = value
         self._change('avel', old)
@@ -207,6 +219,8 @@ class physics(_change_callback, _lerpable, _keyed):
         return self._mass
     @mass.setter
     def mass(self, value):
+        if value.__class__ is _plain_decimal:
+            value = _Dec(value)
         self._mass = max(1, value) if isinstance(value, (int, float)) else value
         self._nat_note()
 
@@ -1821,7 +1835,7 @@ def _nat_check(sc):
 
 
 def _nat_begin(sc):
-    if '_nat_world' not in sc.__dict__:
+    if '_nat_world' not in sc.__dict__ or _exact._active[0]:
         return
     _nat_check(sc)
     sc._nat_live = True

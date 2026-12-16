@@ -1146,6 +1146,19 @@ A value of `None` falls back to its environment variable, and both are empty by 
 
 </details>
 
+## Exact decimal coordinates
+
+Positions, velocities and the camera can be `decimal.Decimal` values. The engine converts them once, when they are set, to `ttyengine.exact.Dec`, a `Decimal` that also mixes with floats and integers, floors on `//` and `%` like a float, and compares a float by its shortest representation (`Dec('0.1') == 0.1`). Movement, collisions, joints, lights and the camera then accumulate without binary rounding, so ten steps of `0.1` give exactly `1.0`.
+
+```python
+from decimal import Decimal
+
+obj = scene.obj().create('##', Decimal('1.5'), Decimal('2.25'), xvel=Decimal('0.1'))
+scene.camx = Decimal('0.5')
+```
+
+Trigonometry and square roots still go through floats, and their results are converted back with `repr`. The first `Dec` created in a process switches the native core off for the whole process, because the core works in `f64`; frame rate is then that of the pure Python path. Programs that never use Decimal are unaffected and pay no cost.
+
 ## Requirements
 
 - **Python 3.8 or newer.**

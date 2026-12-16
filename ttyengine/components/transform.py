@@ -3,6 +3,8 @@ import itertools
 import math
 import os
 import threading
+from decimal import Decimal as _plain_decimal
+from ..exact import Dec as _Dec
 from .. import ansi
 from .. import axes as _ax
 from .. import cells as _cells
@@ -104,6 +106,8 @@ class transform(_change_callback, _lerpable, _keyed):
         self.renderspaces = kwargs.get('renderspaces', False)
         names = obj.scene._axes.names
         p = [kwargs.get(key, 0) for key in names]
+        if _plain_decimal in map(type, p):
+            p = [_Dec(v) if v.__class__ is _plain_decimal else v for v in p]
         self._p = p
         self._depth(p[2])
         held = kwargs.get('sprite')
@@ -116,6 +120,10 @@ class transform(_change_callback, _lerpable, _keyed):
         ctext = obj.scene.recomp.sub('', raw) if raw else ''
         self._vx = kwargs.get('vx', 0)
         self._vy = kwargs.get('vy', 0)
+        if self._vx.__class__ is _plain_decimal:
+            self._vx = _Dec(self._vx)
+        if self._vy.__class__ is _plain_decimal:
+            self._vy = _Dec(self._vy)
         self._fg = kwargs.get('fg', None)
         self._bg = kwargs.get('bg', None)
         self._alpha = kwargs.get('alpha', None)
@@ -183,6 +191,8 @@ class transform(_change_callback, _lerpable, _keyed):
         return self._p[0]
     @x.setter
     def x(self, value):
+        if value.__class__ is _plain_decimal:
+            value = _Dec(value)
         p = self._p
         old = p[0]
         p[0] = value
@@ -194,6 +204,8 @@ class transform(_change_callback, _lerpable, _keyed):
         return self._p[1]
     @y.setter
     def y(self, value):
+        if value.__class__ is _plain_decimal:
+            value = _Dec(value)
         p = self._p
         old = p[1]
         p[1] = value
@@ -205,6 +217,8 @@ class transform(_change_callback, _lerpable, _keyed):
         return self._p[2]
     @z.setter
     def z(self, value):
+        if value.__class__ is _plain_decimal:
+            value = _Dec(value)
         p = self._p
         old = p[2]
         p[2] = value
@@ -223,7 +237,7 @@ class transform(_change_callback, _lerpable, _keyed):
     @pos.setter
     def pos(self, value):
         p = self._p
-        value = list(value)
+        value = [_Dec(v) if v.__class__ is _plain_decimal else v for v in value]
         if not 2 <= len(value) <= len(p):
             raise ValueError('pos takes between 2 and %d values, got %d' % (len(p), len(value)))
         olds = p[:len(value)]
@@ -399,6 +413,8 @@ class transform(_change_callback, _lerpable, _keyed):
         return self._vx
     @vx.setter
     def vx(self, value):
+        if value.__class__ is _plain_decimal:
+            value = _Dec(value)
         old = self._vx
         self._vx = value
         self._change('vx', old)
@@ -408,6 +424,8 @@ class transform(_change_callback, _lerpable, _keyed):
         return self._vy
     @vy.setter
     def vy(self, value):
+        if value.__class__ is _plain_decimal:
+            value = _Dec(value)
         old = self._vy
         self._vy = value
         self._change('vy', old)
@@ -474,6 +492,8 @@ class transform(_change_callback, _lerpable, _keyed):
         return self._rotation
     @rotation.setter
     def rotation(self, value):
+        if value.__class__ is _plain_decimal:
+            value = _Dec(value)
         old = self._rotation
         oldt = self._text
         self._rotation = value

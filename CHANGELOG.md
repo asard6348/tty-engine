@@ -64,6 +64,7 @@
 - Recolouring of sprites that use fg, bg, alpha or bgalpha effects now runs natively, about 4 times faster per call, with identical output.
 - Rotating a sprite that uses fg, bg, alpha, bgalpha or fade effects now runs natively too (about 10 times faster per rotation in a measured case), with output identical to the Python path; the native rotation check no longer skips sprites with colour effects.
 - `Transform.extent()` remembers the column scan of the current text, about 2 times faster per call; results are unchanged.
+- Exact decimal coordinates: `decimal.Decimal` values are accepted for positions, velocities, rotation, mass and the camera, and stay exact through movement, collisions, joints and lights (new `ttyengine.exact.Dec`). Using one switches the native core off for the process; code that never uses Decimal is unchanged.
 
 ## 0.2.4
 

@@ -26,6 +26,8 @@ def wrap_property(component_attr: str, prop: property) -> property:
         prop.fset(getattr(self, component_attr), value)
     return property(fget, fset if prop.fset else None)
 
+from decimal import Decimal as _plain_decimal
+from .exact import Dec as _Dec
 from . import ansi
 from . import axes as _ax
 from . import orient as _orient
@@ -689,6 +691,8 @@ class Scene:
         return self._camx
     @camx.setter
     def camx(self, value):
+        if value.__class__ is _plain_decimal:
+            value = _Dec(value)
         old = self._camx
         self._camx = value
         if value != old:
@@ -699,6 +703,8 @@ class Scene:
         return self._camy
     @camy.setter
     def camy(self, value):
+        if value.__class__ is _plain_decimal:
+            value = _Dec(value)
         old = self._camy
         self._camy = value
         if value != old:
