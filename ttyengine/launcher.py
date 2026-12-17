@@ -272,8 +272,9 @@ class World():
         self.last_tick = time.perf_counter()
         self.catchup = 0
         self.substep = False
-        self.lag = 0.0
-        self._catch_off = 0
+        self._owed = 0.0
+        self._frame_t = None
+        self._step_cost = 0.0
         self._pause = False
         self.pausephysics = False
         self.pauserendering = False
@@ -522,23 +523,31 @@ class World():
         now = time.perf_counter()
         interval = 1.0 / self.scene.framerate
         if now - self.last_tick >= interval:
-            if self.catchup > 0:
-                dropped = now - self.last_tick - 2.0 * interval
-                if 0.0 < dropped < 0.5:
-                    self.lag = min(self.lag + dropped, self.catchup * interval)
             self.last_tick = max(self.last_tick + interval, now - interval)
             return True
         return False
 
     def catchup_steps(self):
-        if self.catchup <= 0 or self._catch_off > 0:
-            if self._catch_off > 0:
-                self._catch_off -= 1
-            self.lag = 0.0
+        now = time.perf_counter()
+        last = self._frame_t
+        self._frame_t = now
+        if self.catchup <= 0 or last is None:
+            self._owed = 0.0
+            self._step_cost = 0.0
             return 0
         interval = 1.0 / self.scene.framerate
-        steps = min(int(self.lag / interval), self.catchup)
-        self.lag = max(0.0, self.lag - steps * interval)
+        delta = now - last
+        if delta > 0.5:
+            self._owed = 0.0
+            return 0
+        if delta > interval * 1.05:
+            self._owed += delta / interval - 1.0
+        steps = int(self._owed)
+        if steps and self._step_cost > 0.9 * interval:
+            self._step_cost *= 0.97
+            steps = 0
+        steps = min(steps, self.catchup)
+        self._owed = min(self._owed - steps, 1.0)
         return steps
 
 #SESSION CLASS
@@ -857,8 +866,8 @@ class Session():
                 world.scene.tick(not (world.pausephysics or self.pausephysics))
         finally:
             world.substep = False
-        if (time.perf_counter() - start) / steps > 0.85 / world.scene.framerate:
-            world._catch_off = 120
+        cost = (time.perf_counter() - start) / steps
+        world._step_cost = cost if world._step_cost == 0.0 else world._step_cost * 0.7 + cost * 0.3
 
     def run_attempt(self, **kwargs):
         if(not self.running):
