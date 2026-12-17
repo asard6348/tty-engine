@@ -270,6 +270,10 @@ class World():
         self.scene = scene.Scene()
         self._layer = 0
         self.last_tick = time.perf_counter()
+        self.catchup = 0
+        self.substep = False
+        self.lag = 0.0
+        self._catch_off = 0
         self._pause = False
         self.pausephysics = False
         self.pauserendering = False
@@ -518,9 +522,24 @@ class World():
         now = time.perf_counter()
         interval = 1.0 / self.scene.framerate
         if now - self.last_tick >= interval:
+            if self.catchup > 0:
+                dropped = now - self.last_tick - 2.0 * interval
+                if 0.0 < dropped < 0.5:
+                    self.lag = min(self.lag + dropped, self.catchup * interval)
             self.last_tick = max(self.last_tick + interval, now - interval)
             return True
         return False
+
+    def catchup_steps(self):
+        if self.catchup <= 0 or self._catch_off > 0:
+            if self._catch_off > 0:
+                self._catch_off -= 1
+            self.lag = 0.0
+            return 0
+        interval = 1.0 / self.scene.framerate
+        steps = min(int(self.lag / interval), self.catchup)
+        self.lag = max(0.0, self.lag - steps * interval)
+        return steps
 
 #SESSION CLASS
 class Session():
@@ -824,6 +843,23 @@ class Session():
             raise RuntimeError("the style API is disabled for this Session (Session(style=False))")
         return self.styler.style(*args, **kwargs)
 
+    def _substeps(self, world, steps):
+        start = time.perf_counter()
+        world.substep = True
+        try:
+            for _ in range(steps):
+                for handle in world.ordered_handles():
+                    if handle.pause: continue
+                    handle.step()
+                    update = handle.func('update')
+                    if update:
+                        update()
+                world.scene.tick(not (world.pausephysics or self.pausephysics))
+        finally:
+            world.substep = False
+        if (time.perf_counter() - start) / steps > 0.85 / world.scene.framerate:
+            world._catch_off = 120
+
     def run_attempt(self, **kwargs):
         if(not self.running):
             self.running = True
@@ -898,6 +934,10 @@ class Session():
                         region = self._resolve_region()
                         for idx, world in enumerate(itworlds):
                             self._fit(world.scene, world, region)
+
+                            steps = world.catchup_steps()
+                            if steps:
+                                self._substeps(world, steps)
 
                             for handle in world.ordered_handles():
                                 if handle.pause: continue
