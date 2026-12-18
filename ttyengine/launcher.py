@@ -275,6 +275,9 @@ class World():
         self._owed = 0.0
         self._frame_t = None
         self._step_cost = 0.0
+        self._slack = 0.0
+        self._spent = 0.0
+        self._tight = 0
         self._pause = False
         self.pausephysics = False
         self.pauserendering = False
@@ -527,6 +530,17 @@ class World():
             return True
         return False
 
+    def note_slack(self, seconds):
+        total = seconds + self._spent
+        self._spent = 0.0
+        if total > 0.0:
+            self._slack = total if self._slack <= 0.0 else self._slack * 0.8 + total * 0.2
+            self._tight = 0
+        else:
+            self._tight += 1
+            if self._tight >= 8:
+                self._slack *= 0.5
+
     def catchup_steps(self):
         now = time.perf_counter()
         last = self._frame_t
@@ -534,6 +548,7 @@ class World():
         if self.catchup <= 0 or last is None:
             self._owed = 0.0
             self._step_cost = 0.0
+            self._slack = 0.0
             return 0
         interval = 1.0 / self.scene.framerate
         delta = now - last
@@ -541,13 +556,19 @@ class World():
             self._owed = 0.0
             return 0
         if delta > interval * 1.05:
-            self._owed += delta / interval - 1.0
-        steps = int(self._owed)
-        if steps and self._step_cost > 0.9 * interval:
-            self._step_cost *= 0.97
-            steps = 0
-        steps = min(steps, self.catchup)
-        self._owed = min(self._owed - steps, 1.0)
+            self._owed = min(self._owed + delta / interval - 1.0, float(self.catchup))
+        if self._owed < 1.0:
+            return 0
+        cost = self._step_cost
+        if cost > 0.0:
+            afford = int(self._slack * 0.8 / cost)
+        else:
+            afford = 1 if self._slack >= interval * 0.25 else 0
+        if afford <= 0:
+            self._owed = min(self._owed, 1.0)
+            return 0
+        steps = min(int(self._owed), afford, 1 if self._owed < 4.0 else 2)
+        self._owed -= steps
         return steps
 
 #SESSION CLASS
@@ -866,7 +887,9 @@ class Session():
                 world.scene.tick(not (world.pausephysics or self.pausephysics))
         finally:
             world.substep = False
-        cost = (time.perf_counter() - start) / steps
+        spent = time.perf_counter() - start
+        world._spent += spent
+        cost = spent / steps
         world._step_cost = cost if world._step_cost == 0.0 else world._step_cost * 0.7 + cost * 0.3
 
     def run_attempt(self, **kwargs):
@@ -894,6 +917,7 @@ class Session():
                 fs = hc = not self._partial()
                 while self.running:
                     raise_pending()
+                    itworlds = []
                     if changed_optimized: changed_optimized = False
                     if self.optimize and not is_optimized:
                         fs = self.fullscreen if self.fullscreen is not None else not self._partial()
@@ -995,6 +1019,8 @@ class Session():
                         default=now + (1.0 / 60 if self.worlds else 0)
                     )
                     sleep = next_tick - now
+                    for world in itworlds:
+                        world.note_slack(sleep)
                     if sleep > self._latency and not self._pause:
                         tar = time.perf_counter() + sleep
                         coarse = sleep - _SPIN_MARGIN

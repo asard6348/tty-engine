@@ -65,6 +65,8 @@
 - Rotating a sprite that uses fg, bg, alpha, bgalpha or fade effects now runs natively too (about 10 times faster per rotation in a measured case), with output identical to the Python path; the native rotation check no longer skips sprites with colour effects.
 - `Transform.extent()` remembers the column scan of the current text, about 2 times faster per call; results are unchanged.
 - Exact decimal coordinates: `decimal.Decimal` values are accepted for positions, velocities, rotation, mass and the camera, and stay exact through movement, collisions, joints and lights (new `ttyengine.exact.Dec`). Using one switches the native core off for the process; code that never uses Decimal is unchanged.
+- Lag catch-up (`world.catchup`) is smoother. Lost time is no longer run as one burst of extra steps inside a single frame, which made that frame long and the lag worse. The debt is now paid back at most one extra step per frame (two when it is large), and only out of the idle time the frame would have slept, measured as a running average that ignores the time the extra steps themselves used. A frame is never made longer, a step that does not fit the idle time is not run, and lag that cannot be paid back (steps that cost more than the idle time) is dropped instead of banked.
+- Discarding an object no longer marks every physics body for a native resync or rebuilds callback lists that did not change, so scenes that spawn and remove objects every frame cost less per frame.
 
 ## 0.2.4
 

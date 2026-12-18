@@ -73,15 +73,24 @@ class physics(_change_callback, _lerpable, _keyed):
             if other is discarded or not hasattr(other, 'physics'):
                 continue
             p = other.physics
-            p._touch_callbacks = [
-                cb for cb in p._touch_callbacks
-                if not _closure_refs(cb, discarded)
-            ]
-            other._ghosts[:] = [
-                g for g in other._ghosts
-                if g is not discarded and not (getattr(g, '__closure__', None) and _closure_refs(g, discarded))
-            ]
-            p._nat_note()
+            changed = False
+            touch = p._touch_callbacks
+            if touch:
+                kept = [cb for cb in touch if not _closure_refs(cb, discarded)]
+                if len(kept) != len(touch):
+                    changed = True
+                p._touch_callbacks = kept
+            ghosts = other._ghosts
+            if ghosts:
+                kept = [
+                    g for g in ghosts
+                    if g is not discarded and not (getattr(g, '__closure__', None) and _closure_refs(g, discarded))
+                ]
+                if len(kept) != len(ghosts):
+                    changed = True
+                ghosts[:] = kept
+            if changed:
+                p._nat_note()
 
     def __init__(self, obj, **kwargs):
         self.obj = obj
