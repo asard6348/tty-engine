@@ -180,6 +180,41 @@ class physics(_change_callback, _lerpable, _keyed):
         else:
             self.scene.solids = [o for o in self.scene.solids if o is not self.obj]
 
+    @staticmethod
+    def solid_batch(pairs):
+        pairs = list(pairs)
+        if not pairs:
+            return
+        scene = pairs[0][0].scene
+        if any(body.scene is not scene for body, _ in pairs):
+            for body, value in pairs:
+                body.solid = value
+            return
+        solids = scene.solids
+        listed = {id(o) for o in solids}
+        removed = set()
+        appended = []
+        rebuilt = False
+        for body, value in pairs:
+            body._solid = value
+            body._nat_note()
+            key = id(body.obj)
+            if value:
+                if key not in listed:
+                    listed.add(key)
+                    appended.append(body.obj)
+            else:
+                rebuilt = True
+                if key in listed:
+                    listed.discard(key)
+                    removed.add(key)
+                    appended = [o for o in appended if id(o) != key]
+        if rebuilt:
+            scene.solids = [o for o in solids if id(o) not in removed]
+            scene.solids.extend(appended)
+        else:
+            solids.extend(appended)
+
     @property
     def hitbox(self):
         return self._hitbox

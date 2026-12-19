@@ -68,6 +68,7 @@
 - Lag catch-up (`world.catchup`) is smoother. Lost time is no longer run as one burst of extra steps inside a single frame, which made that frame long and the lag worse. The debt is now paid back at most one extra step per frame (two when it is large), and only out of the idle time the frame would have slept, measured as a running average that ignores the time the extra steps themselves used. A frame is never made longer, a step that does not fit the idle time is not run, and lag that cannot be paid back (steps that cost more than the idle time) is dropped instead of banked.
 - Discarding an object no longer marks every physics body for a native resync or rebuilds callback lists that did not change, so scenes that spawn and remove objects every frame cost less per frame.
 - Discarding an object no longer scans every object in the scene for callbacks that refer to it. The engine's own change callbacks (physics, joints, lights) are marked as never referring to other objects, and only components that hold other callbacks are visited. A discard in a scene of about 650 objects dropped from about 2.5 ms to 0.3 ms of CPU in tty-strike.
+- Performance: the broadphase now updates incrementally when the solid list changes, and humanoids flip all their parts' solidity in one batch, instead of rebuilding the whole broadphase for every re-orientation.
 
 ## 0.2.4
 

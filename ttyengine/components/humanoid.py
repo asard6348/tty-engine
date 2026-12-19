@@ -313,8 +313,7 @@ class humanoid:
         if abs(turn) <= 1e-3:
             return
         floor = self._lowest()
-        for name in self._order:
-            self.parts[name].physics.solid = False
+        physics.solid_batch([(self.parts[name].physics, False) for name in self._order])
         root.transform.rotation = root.transform.rotation + turn
         root.physics.avel = 0
         for name in self._order:
@@ -810,6 +809,7 @@ class humanoid:
 
     def _resolidify(self):
         parents = {self._nodes[name]['parent'] for name in self._order if name not in self._detached}
+        flips = []
         for name in self._order:
             node = self._nodes[name]
             own = node['spec'].get('solid')
@@ -824,5 +824,6 @@ class humanoid:
             else:
                 solid = any(group in self._solid for group in node['groups'])
             settings = {**self._physics, **node['spec'].get('physics', {})}
-            self.parts[name].physics.solid = solid
+            flips.append((self.parts[name].physics, solid))
             self.parts[name].physics.slope = settings.get('slope', True) and (self._loose or name not in parents)
+        physics.solid_batch(flips)

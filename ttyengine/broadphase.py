@@ -19,6 +19,7 @@ class Broadphase:
         self.scene = scene
         self.source = None
         self.count = 0
+        self.top = 0
         self.order = {}
         self.boxes = {}
         self.cells = {}
@@ -89,6 +90,7 @@ class Broadphase:
             if obj not in self.boxes:
                 self._place(obj)
         self.count = len(solids)
+        self.top = self.count
 
     def _grow(self, solids):
         order = self.order
@@ -96,9 +98,40 @@ class Broadphase:
             obj = solids[index]
             if obj in order:
                 continue
-            order[obj] = index
+            order[obj] = self.top
+            self.top += 1
             self._place(obj)
         self.count = len(solids)
+
+    def _reconcile(self, solids):
+        order = self.order
+        last = -1
+        added = []
+        seen = set()
+        for obj in solids:
+            if obj in seen:
+                return False
+            seen.add(obj)
+            index = order.get(obj)
+            if index is None or added or index <= last:
+                added.append(obj)
+            else:
+                last = index
+        if len(seen) < len(order) + sum(1 for o in added if o not in order):
+            for obj in [o for o in order if o not in seen]:
+                self._lift(obj)
+                del order[obj]
+        for obj in added:
+            if obj in order:
+                self._lift(obj)
+                del order[obj]
+        self.source = solids
+        for obj in added:
+            order[obj] = self.top
+            self.top += 1
+            self._place(obj)
+        self.count = len(solids)
+        return True
 
     def _refresh(self):
         stale = self.stale
@@ -117,8 +150,9 @@ class Broadphase:
         solids = self.scene.solids
         size = len(solids)
         if solids is not self.source or size < self.count:
-            self._rebuild(solids)
-            return
+            if solids is self.source or self.source is None or not self._reconcile(solids):
+                self._rebuild(solids)
+                return
         if size > self.count:
             self._grow(solids)
         if self.stale:
