@@ -100,6 +100,7 @@ class light(_lerpable, _keyed):
             if attr in self._watch:
                 self._touch()
         self._cb = cb
+        cb._noref = True
         self.t.onchange(cb)
         self.scene.lights.append(self)
         _LIGHT_REV[0] += 1

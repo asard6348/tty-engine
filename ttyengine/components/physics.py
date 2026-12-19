@@ -148,6 +148,7 @@ class physics(_change_callback, _lerpable, _keyed):
                 self.mass = sum(1 for c in self.t._htext if c not in (' ', '\n'))
             if attr not in _ax.FREE:
                 self._dirty(attr)
+        dirty._noref = True
         self.t.onchange(dirty)
         self._ncbs = (dirty,)
         self.__dict__['_onlisten'] = self._nat_note

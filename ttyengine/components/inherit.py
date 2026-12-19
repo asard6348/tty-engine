@@ -1,12 +1,25 @@
 from .shared import _HOLD, _argslen, _closure_refs
 
 import os
+import weakref
 try:
     from .. import _native as _nat
 except ImportError:
     _nat = None
 if os.environ.get('TTYENGINE_PURE'):
     _nat = None
+
+_WATCH = {}
+
+def _watching(com):
+    name = com.__class__.__name__
+    held = _WATCH.get(name)
+    if any(not getattr(cb, '_noref', False) for cb in com._onchangecb):
+        if held is None:
+            held = _WATCH[name] = weakref.WeakSet()
+        held.add(com)
+    elif held is not None:
+        held.discard(com)
 
 class _metainit(type):
     def __new__(mcs, name, bases, attrs, **kwargs):
@@ -29,17 +42,25 @@ class _change_callback(metaclass=_metainit, init='_chinit'):
         self._changing = False
         def cln():
             discarded = self.obj
-            if _nat is not None:
-                _nat.scrub_callbacks(self.obj.scene.objs, self.__class__.__name__, discarded)
+            held = _WATCH.get(self.__class__.__name__)
+            if not held:
                 return
-            for other in self.obj.scene.objs:
-                com = getattr(other, self.__class__.__name__, None)
-                if other is discarded or not com or not hasattr(com, '_onchangecb'):
+            ids = None
+            for com in list(held):
+                other = com.obj
+                if other is discarded or not com:
                     continue
-                com._onchangecb = {
+                if ids is None:
+                    ids = {id(o) for o in discarded.scene.objs}
+                if id(other) not in ids:
+                    continue
+                kept = {
                     cb:par for cb,par in com._onchangecb.items()
-                    if not _closure_refs(cb, discarded)
+                    if getattr(cb, '_noref', False) or not _closure_refs(cb, discarded)
                 }
+                if len(kept) != len(com._onchangecb):
+                    com._onchangecb = kept
+                    _watching(com)
         if not hasattr(self, 'on_discard'):
             self.on_discard = cln
         else:
@@ -64,6 +85,7 @@ class _change_callback(metaclass=_metainit, init='_chinit'):
                 fired[0] = True
                 if wrapped in self._onchangecb:
                     del self._onchangecb[wrapped]
+                    _watching(self)
                 if l > 2: orig(attr, old, internal)
                 elif l > 1: orig(attr, old)
                 elif l > 0: orig(attr)
@@ -72,6 +94,7 @@ class _change_callback(metaclass=_metainit, init='_chinit'):
             self._onchangecb[cb] = 3
         else:
             self._onchangecb[cb] = _argslen(cb)
+        _watching(self)
         hook = self.__dict__.get('_onlisten')
         if hook is not None:
             hook()
@@ -79,6 +102,7 @@ class _change_callback(metaclass=_metainit, init='_chinit'):
 
     def offchange(self, cb):
         self._onchangecb = {f:par for f,par in self._onchangecb.items() if f is not cb}
+        _watching(self)
 
     def _change(self, attr, old):
         state = self.__dict__

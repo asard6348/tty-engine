@@ -105,10 +105,48 @@ class ScrubTests(unittest.TestCase):
                 a = sc.obj().create("#", 0, 0, dynamic=False, solid=False)
                 b = sc.obj().create("#", 1, 0, dynamic=False, solid=False)
                 a.transform._onchangecb[len] = 0
+                inherit._watching(a.transform)
                 with self.assertRaises(AttributeError):
                     b.discard() if hasattr(b, "discard") else sc.discard(b)
             finally:
                 inherit._nat = saved
+
+    def test_engine_callbacks_are_not_scanned_on_discard(self):
+        sc = scene_mod.Scene()
+        sc.termx, sc.termy, sc.dimx, sc.dimy = 40, 20, 40, 20
+        bodies = [sc.obj().create("O", i * 3, 0, dynamic=True) for i in range(4)]
+        for o in bodies:
+            self.assertTrue(o.transform._onchangecb)
+            self.assertTrue(all(getattr(cb, "_noref", False) for cb in o.transform._onchangecb))
+            self.assertNotIn(o.transform, inherit._WATCH.get("transform", ()))
+        user = lambda: None
+        bodies[0].transform.onchange(user)
+        self.assertIn(bodies[0].transform, inherit._WATCH["transform"])
+        bodies[0].transform.offchange(user)
+        self.assertNotIn(bodies[0].transform, inherit._WATCH["transform"])
+
+    def test_once_callbacks_leave_the_watch_list_when_they_fire(self):
+        sc = scene_mod.Scene()
+        a = sc.obj().create("#", 0, 0, dynamic=False, solid=False)
+        a.transform.onchange(lambda: None, once=True)
+        self.assertIn(a.transform, inherit._WATCH["transform"])
+        a.transform.x = 5
+        self.assertNotIn(a.transform, inherit._WATCH["transform"])
+
+    def test_late_bound_closures_are_still_found(self):
+        sc = scene_mod.Scene()
+        a = sc.obj().create("#", 0, 0, dynamic=False, solid=False)
+        b = sc.obj().create("#", 1, 0, dynamic=False, solid=False)
+        later = None
+
+        def f():
+            return later
+
+        a.transform.onchange(f)
+        later = b
+        b.discard() if hasattr(b, "discard") else sc.discard(b)
+        self.assertNotIn(f, a.transform._onchangecb)
+        self.assertNotIn(a.transform, inherit._WATCH["transform"])
 
 
 if __name__ == "__main__":

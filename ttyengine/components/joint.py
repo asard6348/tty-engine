@@ -539,6 +539,7 @@ class joint(_lerpable, _keyed):
         def change(attr):
             self._on_change(attr)
         self._pcb = change
+        change._noref = True
         self.t.onchange(change)
         def sibling(other):
             theirs = getattr(other, 'joint', None)
