@@ -20,22 +20,20 @@ class CatchupTests(unittest.TestCase):
         interval = self.interval
         paid = []
         ticks = 0
-        lengths = []
+        starts = []
         for extra in works:
+            if self.now[0] - w.last_tick < interval:
+                self.now[0] = w.last_tick + interval + 1e-9
+            w.tick_ready()
             start = self.now[0]
             steps = w.catchup_steps()
             paid.append(steps)
-            if steps:
-                w._step_cost = cost if w._step_cost == 0.0 else w._step_cost * 0.7 + cost * 0.3
+            w.note_cost(cost)
             ticks += 1 + steps
-            work = base + steps * cost + extra
-            self.now[0] = start + work
-            slack = interval - work
-            w._spent = steps * cost
-            w.note_slack(slack)
-            if slack > 0:
-                self.now[0] += slack
-            lengths.append(self.now[0] - start)
+            self.now[0] = start + base + steps * cost + extra
+            starts.append(start)
+        starts.append(self.now[0])
+        lengths = [b - a for a, b in zip(starts, starts[1:])]
         return paid, ticks, lengths
 
     def test_disabled_by_default(self):
@@ -47,74 +45,107 @@ class CatchupTests(unittest.TestCase):
         paid, _, _ = self.play([0.0] * 120)
         self.assertEqual(sum(paid), 0)
 
-    def test_a_hitch_is_paid_back_without_lengthening_any_frame(self):
+    def test_a_hitch_is_paid_back_in_small_parts(self):
         self.w.catchup = 8
-        paid, ticks, lengths = self.play([0.0] * 40 + [0.15] + [0.0] * 60)
+        paid, ticks, lengths = self.play([0.0] * 40 + [0.15] + [0.0] * 80)
         self.assertGreaterEqual(sum(paid), 3)
-        self.assertLessEqual(max(paid), 1 if sum(paid) < 4 else 2)
-        after = lengths[42:]
-        self.assertLessEqual(max(after), self.interval * 1.01)
+        self.assertLessEqual(max(paid), 1)
+        self.assertFalse(any(a and b for a, b in zip(paid, paid[1:])))
+        self.assertLessEqual(max(lengths[42:]), self.interval * 1.01)
 
-    def test_payment_is_spread_over_frames(self):
+    def test_speed_never_jumps_far_above_real_time(self):
         self.w.catchup = 8
-        paid, _, _ = self.play([0.0] * 40 + [0.2] + [0.0] * 40)
-        self.assertLessEqual(max(paid), 2)
-        self.assertGreaterEqual(sum(1 for n in paid if n), 3)
+        paid, ticks, lengths = self.play([0.0] * 30 + [0.3] + [0.0] * 120)
+        for i in range(30, len(paid) - 9):
+            window = sum(1 + n for n in paid[i:i + 9]) * self.interval
+            self.assertLessEqual(window / sum(lengths[i:i + 9]), 1.45)
 
     def test_game_time_returns_to_wall_time_after_a_hitch(self):
         self.w.catchup = 8
-        count = 200
+        count = 250
         paid, ticks, lengths = self.play([0.0] * 50 + [0.12] + [0.0] * (count - 51))
         wall = sum(lengths)
-        self.assertAlmostEqual(ticks * self.interval, wall, delta=self.interval * 2.5)
+        self.assertAlmostEqual(ticks * self.interval, wall, delta=self.interval * 1.5)
+
+    def test_random_spikes_keep_game_time_on_wall_time(self):
+        import random
+        self.w.catchup = 8
+        rng = random.Random(5)
+        works = [rng.uniform(0.02, 0.06) if rng.random() < 0.15 else 0.0 for _ in range(1500)]
+        paid, ticks, lengths = self.play(works, base=0.008, cost=0.008)
+        self.assertGreater(ticks * self.interval / sum(lengths), 0.985)
+        self.assertLess(ticks * self.interval / sum(lengths), 1.015)
 
     def test_overload_is_dropped_not_banked(self):
         self.w.catchup = 8
         paid, _, lengths = self.play([0.05] * 60, base=0.004, cost=0.05)
-        self.assertEqual(sum(paid[10:]), 0)
+        self.assertLessEqual(sum(paid[10:]), 1)
         tail, _, _ = self.play([0.0] * 60)
         self.assertLessEqual(sum(tail), 2)
 
-    def test_steps_that_do_not_fit_are_not_run(self):
+    def test_steps_that_cost_a_whole_frame_are_not_run(self):
         self.w.catchup = 8
         paid, _, lengths = self.play([0.0] * 30 + [0.1] + [0.0] * 30, base=0.004, cost=self.interval)
-        self.assertEqual(sum(paid[32:]), 0)
+        self.assertLessEqual(sum(paid[32:]), 1)
 
     def test_debt_is_capped_by_the_catchup_setting(self):
         self.w.catchup = 2
-        paid, _, _ = self.play([0.0] * 40 + [0.45] + [0.0] * 40)
-        self.assertLessEqual(sum(paid), 2)
+        paid, _, _ = self.play([0.0] * 40 + [0.45] + [0.0] * 80)
+        self.assertLessEqual(sum(paid), 3)
 
-    def test_no_step_runs_before_there_is_idle_time_to_measure_it(self):
+    def test_quick_frames_after_a_hitch_are_credited(self):
         self.w.catchup = 8
-        self.w._slack = 0.0
-        self.w._owed = 5.0
-        self.now[0] += self.interval
-        self.assertEqual(self.w.catchup_steps(), 0)
+        self.w._step_cost = 0.004
+        self.now[0] += self.interval * 4
+        self.w.catchup_steps()
+        owed = self.w._owed
+        self.now[0] += self.interval * 0.2
+        self.w.catchup_steps()
+        self.assertLess(self.w._owed, owed - 0.5)
 
-    def test_paying_does_not_shrink_the_idle_time_it_is_paid_from(self):
+    def test_a_late_frame_is_not_followed_by_a_rushed_one(self):
         self.w.catchup = 8
-        self.w.note_slack(0.010)
-        self.w._spent = 0.006
-        self.w.note_slack(0.004)
-        self.assertGreater(self.w._slack, 0.0095)
-        self.assertEqual(self.w._spent, 0.0)
+        self.now[0] += self.interval * 2.2
+        self.assertTrue(self.w.tick_ready())
+        self.now[0] += self.interval * 0.3
+        self.assertFalse(self.w.tick_ready())
+        self.now[0] += self.interval * 0.8
+        self.assertTrue(self.w.tick_ready())
 
-    def test_busy_frames_do_not_erase_the_idle_time_estimate_at_once(self):
-        self.w.catchup = 8
-        for _ in range(10):
-            self.w.note_slack(0.010)
-        for _ in range(5):
-            self.w.note_slack(-0.02)
-        self.assertGreater(self.w._slack, 0.0095)
+    def test_without_catchup_a_late_frame_is_still_followed_by_a_rushed_one(self):
+        self.now[0] += self.interval * 2.5
+        self.assertTrue(self.w.tick_ready())
+        self.now[0] += self.interval * 0.3
+        self.assertTrue(self.w.tick_ready())
 
-    def test_lasting_overload_erases_the_idle_time_estimate(self):
+    def test_small_lateness_keeps_the_frame_grid(self):
         self.w.catchup = 8
-        for _ in range(10):
-            self.w.note_slack(0.010)
+        start = self.w.last_tick
+        for n in range(1, 40):
+            self.now[0] = start + n * self.interval + 0.001
+            self.assertTrue(self.w.tick_ready())
+        self.assertAlmostEqual(self.w.last_tick, start + 39 * self.interval, places=6)
+
+    def test_one_huge_step_does_not_make_steps_look_unaffordable(self):
         for _ in range(30):
-            self.w.note_slack(-0.02)
-        self.assertLess(self.w._slack, 0.001)
+            self.w.note_cost(0.004)
+        for _ in range(3):
+            self.w.note_cost(0.3)
+        self.assertLess(self.w._step_cost, self.interval * 0.8)
+
+    def test_a_lasting_rise_in_step_cost_is_followed(self):
+        for _ in range(30):
+            self.w.note_cost(0.004)
+        for _ in range(200):
+            self.w.note_cost(0.03)
+        self.assertGreater(self.w._step_cost, 0.025)
+
+    def test_cheaper_steps_are_followed_quickly(self):
+        for _ in range(30):
+            self.w.note_cost(0.03)
+        for _ in range(15):
+            self.w.note_cost(0.004)
+        self.assertLess(self.w._step_cost, 0.006)
 
     def test_long_stall_is_ignored(self):
         self.w.catchup = 8

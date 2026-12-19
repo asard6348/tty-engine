@@ -273,11 +273,10 @@ class World():
         self.catchup = 0
         self.substep = False
         self._owed = 0.0
+        self._due = 0.0
         self._frame_t = None
         self._step_cost = 0.0
-        self._slack = 0.0
-        self._spent = 0.0
-        self._tight = 0
+        self._sim_spent = 0.0
         self._pause = False
         self.pausephysics = False
         self.pauserendering = False
@@ -526,20 +525,22 @@ class World():
         now = time.perf_counter()
         interval = 1.0 / self.scene.framerate
         if now - self.last_tick >= interval:
-            self.last_tick = max(self.last_tick + interval, now - interval)
+            due = self.last_tick + interval
+            if self.catchup > 0 and now - due > interval * 0.25:
+                self.last_tick = now
+            else:
+                self.last_tick = max(due, now - interval)
             return True
         return False
 
-    def note_slack(self, seconds):
-        total = seconds + self._spent
-        self._spent = 0.0
-        if total > 0.0:
-            self._slack = total if self._slack <= 0.0 else self._slack * 0.8 + total * 0.2
-            self._tight = 0
+    def note_cost(self, seconds):
+        cost = self._step_cost
+        if cost <= 0.0:
+            self._step_cost = seconds
+        elif seconds > cost:
+            self._step_cost = cost + (min(seconds, cost * 3.0) - cost) * 0.05
         else:
-            self._tight += 1
-            if self._tight >= 8:
-                self._slack *= 0.5
+            self._step_cost = cost + (seconds - cost) * 0.3
 
     def catchup_steps(self):
         now = time.perf_counter()
@@ -548,27 +549,23 @@ class World():
         if self.catchup <= 0 or last is None:
             self._owed = 0.0
             self._step_cost = 0.0
-            self._slack = 0.0
+            self._due = 0.0
             return 0
         interval = 1.0 / self.scene.framerate
         delta = now - last
         if delta > 0.5:
             self._owed = 0.0
             return 0
-        if delta > interval * 1.05:
-            self._owed = min(self._owed + delta / interval - 1.0, float(self.catchup))
-        if self._owed < 1.0:
-            return 0
+        self._owed = min(max(self._owed + delta / interval - 1.0, 0.0), float(self.catchup))
         cost = self._step_cost
-        if cost > 0.0:
-            afford = int(self._slack * 0.8 / cost)
-        else:
-            afford = 1 if self._slack >= interval * 0.25 else 0
-        if afford <= 0:
+        if self._owed < 0.25 or (cost > 0.0 and cost > interval * 0.8):
             self._owed = min(self._owed, 1.0)
+            self._due = 0.0
             return 0
-        steps = min(int(self._owed), afford, 1 if self._owed < 4.0 else 2)
-        self._owed -= steps
+        self._due += min(0.33, self._owed * 0.15)
+        steps = int(self._due)
+        self._due -= steps
+        self._owed = max(self._owed - steps, 0.0)
         return steps
 
 #SESSION CLASS
@@ -874,7 +871,6 @@ class Session():
         return self.styler.style(*args, **kwargs)
 
     def _substeps(self, world, steps):
-        start = time.perf_counter()
         world.substep = True
         try:
             for _ in range(steps):
@@ -887,10 +883,6 @@ class Session():
                 world.scene.tick(not (world.pausephysics or self.pausephysics))
         finally:
             world.substep = False
-        spent = time.perf_counter() - start
-        world._spent += spent
-        cost = spent / steps
-        world._step_cost = cost if world._step_cost == 0.0 else world._step_cost * 0.7 + cost * 0.3
 
     def run_attempt(self, **kwargs):
         if(not self.running):
@@ -972,19 +964,23 @@ class Session():
                             if steps:
                                 self._substeps(world, steps)
 
+                            sim_start = time.perf_counter()
                             for handle in world.ordered_handles():
                                 if handle.pause: continue
                                 handle.step()
                                 update = handle.func('update')
                                 if update:
                                     update()
+                            world._sim_spent = time.perf_counter() - sim_start
 
                         dim_changed = any([w.scene.checkres() for w in self.worlds if not w.pause]) or changed_optimized
                         if dim_changed:
                             self._compositor.invalidate()
 
                         for idx, world in enumerate(itworlds):
+                            tick_start = time.perf_counter()
                             world.scene.tick(not (world.pausephysics or self.pausephysics))
+                            world.note_cost(world._sim_spent + time.perf_counter() - tick_start)
 
                             for handle in world.ordered_handles():
                                 if handle.pause: continue
@@ -1019,8 +1015,6 @@ class Session():
                         default=now + (1.0 / 60 if self.worlds else 0)
                     )
                     sleep = next_tick - now
-                    for world in itworlds:
-                        world.note_slack(sleep)
                     if sleep > self._latency and not self._pause:
                         tar = time.perf_counter() + sleep
                         coarse = sleep - _SPIN_MARGIN
