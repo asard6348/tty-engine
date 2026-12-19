@@ -147,10 +147,55 @@ class CatchupTests(unittest.TestCase):
             self.w.note_cost(0.004)
         self.assertLess(self.w._step_cost, 0.006)
 
-    def test_long_stall_is_ignored(self):
-        self.w.catchup = 8
-        paid, _, _ = self.play([0.0] * 20 + [3.0] + [0.0] * 20)
+    def test_a_suspend_sized_stall_is_ignored(self):
+        self.w.catchup = 500
+        paid, _, _ = self.play([0.0] * 20 + [8.0] + [0.0] * 40)
         self.assertEqual(sum(paid), 0)
+
+    def test_a_long_stall_in_a_healthy_game_is_paid_back_gently(self):
+        self.w.catchup = 500
+        paid, ticks, lengths = self.play([0.0] * 30 + [1.5] + [0.0] * 600)
+        owed = round(1.5 / self.interval)
+        self.assertGreaterEqual(sum(paid), owed * 0.9)
+        self.assertLessEqual(max(paid), 1)
+        for i in range(31, len(paid) - 9):
+            window = sum(1 + n for n in paid[i:i + 9]) * self.interval
+            self.assertLessEqual(window / sum(lengths[i:i + 9]), 1.45)
+
+    def frames(self, count, length):
+        for _ in range(count):
+            self.now[0] += length
+            self.w.catchup_steps()
+
+    def test_a_long_stall_in_a_struggling_game_is_ignored(self):
+        self.w.catchup = 500
+        self.frames(40, self.interval * 3)
+        self.now[0] += 1.5
+        self.w.catchup_steps()
+        self.assertEqual(self.w._owed, 0.0)
+
+    def test_a_long_stall_in_a_healthy_game_is_owed(self):
+        self.w.catchup = 500
+        self.frames(40, self.interval)
+        self.now[0] += 1.5
+        self.w.catchup_steps()
+        self.assertGreater(self.w._owed, 1.4 / self.interval)
+
+    def test_a_stall_does_not_make_the_game_look_struggling(self):
+        self.w.catchup = 500
+        self.frames(40, self.interval)
+        for _ in range(3):
+            self.now[0] += 2.0
+            self.w.catchup_steps()
+            self.frames(2, self.interval)
+        self.now[0] += 1.5
+        self.w.catchup_steps()
+        self.assertGreater(self.w._owed, 1.0 / self.interval)
+
+    def test_the_payback_is_still_limited_by_the_setting(self):
+        self.w.catchup = 20
+        paid, _, _ = self.play([0.0] * 30 + [1.5] + [0.0] * 300)
+        self.assertLessEqual(sum(paid), 21)
 
 
 if __name__ == '__main__':

@@ -277,6 +277,7 @@ class World():
         self._frame_t = None
         self._step_cost = 0.0
         self._sim_spent = 0.0
+        self._typical = 0.0
         self._pause = False
         self.pausephysics = False
         self.pauserendering = False
@@ -549,13 +550,18 @@ class World():
         if self.catchup <= 0 or last is None:
             self._owed = 0.0
             self._step_cost = 0.0
+            self._typical = 0.0
             self._due = 0.0
             return 0
         interval = 1.0 / self.scene.framerate
         delta = now - last
-        if delta > 0.5:
+        typical = self._typical
+        if typical <= 0.0:
+            typical = interval
+        if delta > (5.0 if typical <= interval * 1.25 else 0.5):
             self._owed = 0.0
             return 0
+        self._typical = typical + (min(delta, typical * 1.5) - typical) * 0.1
         self._owed = min(max(self._owed + delta / interval - 1.0, 0.0), float(self.catchup))
         cost = self._step_cost
         if self._owed < 0.25 or (cost > 0.0 and cost > interval * 0.8):
