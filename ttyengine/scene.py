@@ -139,10 +139,50 @@ for _name in ('append', 'extend', 'insert', 'remove', 'pop', 'clear', 'sort', 'r
     setattr(_ObjList, _name, _tracked(_name))
 
 
+class _ghostlist(list):
+    __slots__ = ('_ref',)
+
+    def __init__(self, owner, items=()):
+        list.__init__(self, items)
+        self._ref = weakref.ref(owner)
+
+    def _note(self):
+        owner = self._ref()
+        if owner is not None:
+            p = getattr(owner, 'physics', None)
+            if p is not None:
+                p._nat_note()
+
+    def __reduce_ex__(self, protocol):
+        return (list, (list(self),))
+
+
+def _tracked(name):
+    base = getattr(list, name)
+    def method(self, *args):
+        result = base(self, *args)
+        self._note()
+        return result
+    method.__name__ = name
+    return method
+
+
+for _name in ('append', 'extend', 'insert', 'remove', 'pop', 'clear', 'sort', 'reverse',
+              '__setitem__', '__delitem__', '__iadd__', '__imul__'):
+    setattr(_ghostlist, _name, _tracked(_name))
+
+
 class obj:
     __iter__ = None
 
     def __setattr__(self, name, value):
+        if name == '_ghosts' and value.__class__ is not _ghostlist:
+            value = _ghostlist(self, value)
+            object.__setattr__(self, name, value)
+            p = getattr(self, 'physics', None)
+            if p is not None:
+                p._nat_note()
+            return
         object.__setattr__(self, name, value)
         if name in _names:
             _versions[0] += 1

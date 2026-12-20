@@ -3,7 +3,7 @@ import os
 import re
 import weakref
 from itertools import repeat
-from operator import attrgetter as _attrgetter
+from operator import attrgetter as _attrgetter, is_ as _is
 from decimal import Decimal as _plain_decimal
 from .. import exact as _exact
 from ..exact import Dec as _Dec
@@ -67,6 +67,7 @@ class physics(_change_callback, _lerpable, _keyed):
             sc._nat_world.release(slot)
             sc._nat_slots.pop(slot, None)
             sc._nat_ids.pop(id(self.obj), None)
+            sc._nat_idv += 1
             sc._nat_dirty.discard(self)
         self.scene.solids = [s for s in self.scene.solids if s is not self.obj]
         discarded = self.obj
@@ -155,6 +156,8 @@ class physics(_change_callback, _lerpable, _keyed):
         self.__dict__['_onlisten'] = self._nat_note
         self.t.__dict__['_onlisten'] = self._nat_note
         self._nok = False
+        self._nheld = None
+        self._nsig = None
         sc = self.scene
         if _nat_mod is not None:
             if '_nat_world' not in sc.__dict__:
@@ -163,6 +166,7 @@ class physics(_change_callback, _lerpable, _keyed):
                 sc._nat_dirty = set()
                 sc._nat_slots = {}
                 sc._nat_ids = {}
+                sc._nat_idv = 0
                 sc._nat_bodies = []
                 sc._nat_live = False
                 sc._nat_stale = True
@@ -1445,6 +1449,7 @@ class physics(_change_callback, _lerpable, _keyed):
             self._nspans = None
             sc._nat_slots[slot] = self
             sc._nat_ids[id(self.obj)] = slot
+            sc._nat_idv += 1
         hitbox = self.hitbox
         if hitbox:
             text = t._htext
@@ -1464,19 +1469,26 @@ class physics(_change_callback, _lerpable, _keyed):
         ok = self._nat_capable()
         ids = sc._nat_ids
         held = getattr(obj, '_ghosts', None) or ()
-        calls = False
-        asks = False
-        mates = []
-        for ghost in held:
-            if callable(ghost):
-                if getattr(ghost, '_stateless', False) and _argslen(ghost) < 2:
-                    asks = True
+        cached = self._nheld
+        if cached is not None and self._nsig == sc._nat_idv and len(cached) == len(held) and all(map(_is, cached, held)):
+            calls, asks, mates = self._nres
+        else:
+            calls = False
+            asks = False
+            mates = []
+            for ghost in held:
+                if callable(ghost):
+                    if getattr(ghost, '_stateless', False) and _argslen(ghost) < 2:
+                        asks = True
+                    else:
+                        calls = True
                 else:
-                    calls = True
-            else:
-                mate = ids.get(id(ghost))
-                if mate is not None:
-                    mates.append(mate)
+                    mate = ids.get(id(ghost))
+                    if mate is not None:
+                        mates.append(mate)
+            self._nheld = tuple(held)
+            self._nsig = sc._nat_idv
+            self._nres = (calls, asks, mates)
         self._nok = ok
         w.sync(slot, [
             1.0 if self.solid else 0.0, 1.0 if self.phantom else 0.0, 1.0 if self.dynamic else 0.0,
@@ -1829,6 +1841,7 @@ def _nat_regrow(sc, w):
             p._nspans = None
             sc._nat_slots[p._nslot] = p
             sc._nat_ids[id(p.obj)] = p._nslot
+            sc._nat_idv += 1
             fresh.append(p)
     for p in fresh:
         p._nsync(w)
@@ -1860,6 +1873,7 @@ def _nat_refresh(sc, w):
             p._nspans = None
             sc._nat_slots[p._nslot] = p
             sc._nat_ids[id(p.obj)] = p._nslot
+            sc._nat_idv += 1
     for p in bodies:
         p._nsync(w)
     order = []
