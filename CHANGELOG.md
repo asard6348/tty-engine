@@ -71,6 +71,7 @@
 - Performance: the broadphase now updates incrementally when the solid list changes, and humanoids flip all their parts' solidity in one batch, instead of rebuilding the whole broadphase for every re-orientation.
 - Lag catch-up is smoother again. Owed time is now paid back gradually, at most one extra step every third frame, instead of in bursts that sped the game up and then slowed it down. It is paid whenever a step costs clearly less than a frame (the idle-time estimate was dropped, because waiting for the display refresh made the engine believe a frame never had idle time and catch-up almost never ran). With `world.catchup` on, a frame that ran late is no longer followed by a rushed one, since the extra steps make that time up evenly; with it off nothing changes.
 - Lag catch-up no longer ignores every stall longer than half a second. While the game keeps up with its frame rate, a stall of up to 5 seconds is owed and paid back gradually (still limited by `world.catchup`); while it does not keep up, or after a suspend-sized stall, the time is dropped as before.
+- New `ttyengine.stateless` marker for ghost functions whose verdict does not depend on physics state. The native core asks such a function itself instead of handing the whole body step to Python, which makes bodies with such ghosts (for example hitboxes that ignore their own team) much cheaper. Joint sibling ghosts are marked this way internally. Results are identical to the Python path.
 
 ## 0.2.4
 

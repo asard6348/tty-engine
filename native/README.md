@@ -78,8 +78,8 @@ compositor off for one compositor.
 | Rotation rasterizer | `native/src/raster.rs` | one `transform.rotate` miss |
 | Physics step | `native/src/world.rs` | mirrors body state, runs sweep, collisions, solver, depenetration and probe; a tick steps every moving body and writes the results back in one call (`World.step_run`); rotation runs in Python between the two native phases |
 
-Falls back to Python per body, per frame, when a body needs a touch callback or a callable ghost
-that is not marked `pure`, a joint, an extra `onchange` listener, solid axes, or coordinates
+Falls back to Python per body, per frame, when a body needs a touch callback that is not marked `pure`,
+a callable ghost that is not marked `stateless` (or that takes the overlapping cells), a joint, an extra `onchange` listener, solid axes, or coordinates
 beyond ±1e11. The batched step also falls back for a body whose `physics()` method is replaced on
 the instance or the class, and for remote objects.
 

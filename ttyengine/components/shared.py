@@ -327,6 +327,11 @@ def pure(fn):
     fn._pure = True
     return fn
 
+def stateless(fn):
+    fn._pure = True
+    fn._stateless = True
+    return fn
+
 def _impure(callbacks):
     for cb in callbacks:
         if not getattr(cb, '_pure', False):

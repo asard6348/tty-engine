@@ -114,6 +114,7 @@ pub struct Body {
     ok: bool,
     quiet: bool,
     ghost_call: bool,
+    ghost_ask: bool,
     ghosts: Vec<u32>,
     bounciness: f64,
     friction: f64,
@@ -155,6 +156,7 @@ impl Body {
             ok: false,
             quiet: false,
             ghost_call: false,
+            ghost_ask: false,
             ghosts: Vec::new(),
             bounciness: 0.0,
             friction: 0.0,
@@ -210,6 +212,8 @@ pub struct World {
     journal: Vec<Snap>,
     touched: Vec<u32>,
     remember: bool,
+    callout: Option<Py<PyAny>>,
+    asked: std::cell::RefCell<Map<(u32, u32), bool>>,
 }
 
 fn overlap_each<F: FnMut(i64, i64)>(ra: &Rel, ax: i64, ay: i64, rb: &Rel, bx: i64, by: i64, mut f: F) {
@@ -468,10 +472,35 @@ impl World {
 
     fn ghosted(&self, a: u32, b: u32) -> Res<bool> {
         let (ba, bb) = (&self.bodies[a as usize], &self.bodies[b as usize]);
-        if !ba.ok || !bb.ok || ba.ghost_call || bb.ghost_call {
+        if !ba.ok || ba.ghost_call || bb.ghost_call {
             return Err(Bail);
         }
-        Ok(ba.ghosts.contains(&b) || bb.ghosts.contains(&a))
+        if ba.ghosts.contains(&b) || bb.ghosts.contains(&a) {
+            return Ok(true);
+        }
+        if ba.ghost_ask || bb.ghost_ask {
+            if let Some(known) = self.asked.borrow().get(&(a, b)) {
+                return if *known || bb.ok { Ok(*known) } else { Err(Bail) };
+            }
+            let f = match &self.callout {
+                Some(f) => f,
+                None => return Err(Bail),
+            };
+            let verdict = Python::with_gil(|py| match f.call1(py, (a, b)) {
+                Ok(v) => match v.bind(py).is_truthy() {
+                    Ok(t) => Ok(t),
+                    Err(_) => Err(Bail),
+                },
+                Err(_) => Err(Bail),
+            })?;
+            self.asked.borrow_mut().insert((a, b), verdict);
+            return if verdict || bb.ok { Ok(verdict) } else { Err(Bail) };
+        }
+        if bb.ok {
+            Ok(false)
+        } else {
+            Err(Bail)
+        }
     }
 
     fn center(&self, s: u32) -> (f64, f64) {
@@ -1375,7 +1404,13 @@ impl World {
             journal: Vec::new(),
             touched: Vec::new(),
             remember: false,
+            callout: None,
+            asked: std::cell::RefCell::new(Map::default()),
         }
+    }
+
+    fn set_callout(&mut self, f: Option<Py<PyAny>>) {
+        self.callout = f;
     }
 
     fn alloc(&mut self) -> u32 {
@@ -1401,7 +1436,7 @@ impl World {
 
     #[pyo3(signature = (slot, state, spans=None, ghosts=Vec::new()))]
     fn sync(&mut self, slot: u32, state: Vec<f64>, spans: Option<Vec<(i64, Vec<(i64, i64)>)>>, ghosts: Vec<u32>) -> PyResult<()> {
-        if state.len() != 26 || slot as usize >= self.bodies.len() {
+        if state.len() != 27 || slot as usize >= self.bodies.len() {
             return Err(PyValueError::new_err("bad state"));
         }
         self.ix_remove(slot);
@@ -1435,6 +1470,7 @@ impl World {
         b.depenskip = state[23] as i64;
         b.quiet = state[24] != 0.0;
         b.ghost_call = state[25] != 0.0;
+        b.ghost_ask = state[26] != 0.0;
         b.ghosts = ghosts;
         let fresh = rel.is_some();
         if let Some(r) = rel {
@@ -1474,6 +1510,7 @@ impl World {
         }
         self.stamp += 1;
         self.journal.clear();
+        self.asked.borrow_mut().clear();
         match self.run(slot) {
             Err(_) => {
                 self.rollback();
@@ -1533,6 +1570,7 @@ impl World {
         }
         self.stamp += 1;
         self.journal.clear();
+        self.asked.borrow_mut().clear();
         self.touched = touched;
         match self.run_tail(slot) {
             Err(_) => {

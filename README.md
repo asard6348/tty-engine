@@ -498,6 +498,18 @@ player.physics.ghost(ttyengine.pure(lambda other: other is ally))
 
 A pure callback must not write to any object, component or scene setting, and must not add or discard objects. `ontouch(..., once=True)` callbacks and callbacks whose `when` filter is not also marked pure are never treated as pure.
 
+**Stateless ghost functions.** A callable ghost normally makes the native core hand the whole body step to Python. A ghost function that takes one parameter (the other object) and whose answer does not depend on any body's position, rotation, velocity or other physics state (for example it compares teams or reads a flag you set yourself) can be marked with `ttyengine.stateless`. The native core then asks it for a verdict during the step, in the same order and with the same results as the Python path, and the step stays native:
+
+```python
+@ttyengine.stateless
+def same_team(other):
+    return getattr(other, "team", None) == me.team
+
+me.physics.ghost(same_team)
+```
+
+A stateless function counts as pure, must not write to anything, and must give the same answer for the same pair of objects for the whole step. Functions that take the overlapping cells as a second parameter are never asked natively. A pair that includes a body the core cannot step (a jointed one, say) is still handled in Python unless the verdict is that they pass through each other.
+
 **Letting bodies pass through each other.** `ghost(other)` stops two bodies from colliding, and `unghost(other)` makes them collide again. `other` is an object, or a function that is called with the other object (and, if it takes a second parameter, the overlapping cells) and returns `True` while the pair should pass through each other. Ghosting works in both directions, so `unghost` clears it whichever of the two bodies it was set on, and it returns `True` when something was removed. Pairs that a joint keeps apart stay ghosted, and a function is removed by passing the same function again.
 
 ```python

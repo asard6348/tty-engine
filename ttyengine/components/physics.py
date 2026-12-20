@@ -1,6 +1,7 @@
 import math
 import os
 import re
+import weakref
 from itertools import repeat
 from operator import attrgetter as _attrgetter
 from decimal import Decimal as _plain_decimal
@@ -158,6 +159,7 @@ class physics(_change_callback, _lerpable, _keyed):
         if _nat_mod is not None:
             if '_nat_world' not in sc.__dict__:
                 sc._nat_world = _nat_mod.World()
+                sc._nat_world.set_callout(_nat_callout(weakref.ref(sc)))
                 sc._nat_dirty = set()
                 sc._nat_slots = {}
                 sc._nat_ids = {}
@@ -1463,10 +1465,14 @@ class physics(_change_callback, _lerpable, _keyed):
         ids = sc._nat_ids
         held = getattr(obj, '_ghosts', None) or ()
         calls = False
+        asks = False
         mates = []
         for ghost in held:
             if callable(ghost):
-                calls = True
+                if getattr(ghost, '_stateless', False) and _argslen(ghost) < 2:
+                    asks = True
+                else:
+                    calls = True
             else:
                 mate = ids.get(id(ghost))
                 if mate is not None:
@@ -1479,7 +1485,7 @@ class physics(_change_callback, _lerpable, _keyed):
             mass if ok else 1.0, self.drag, self.adrag, self.precision,
             g[0] if ok else 0.0, g[1] if ok else 0.0, t.aspect,
             self._xvel, self._yvel, self._avel, t.x, t.y, ox, oy, self._depenskip,
-            0.0 if self._touch_callbacks else 1.0, 1.0 if calls else 0.0,
+            0.0 if self._touch_callbacks else 1.0, 1.0 if calls else 0.0, 1.0 if asks else 0.0,
         ], send, mates)
 
     def _nat_apply(self, writes, extra, touched):
@@ -1773,6 +1779,28 @@ def _keep(old, new):
     if type(old) is int and new == new and abs(new) < 1e15 and new == int(new):
         return int(new)
     return new
+
+
+def _nat_callout(ref):
+    def callout(sa, sb):
+        sc = ref()
+        if sc is None:
+            raise RuntimeError
+        slots = sc._nat_slots
+        oa = slots[sa].obj
+        ob = slots[sb].obj
+        for owner, partner in ((oa, ob), (ob, oa)):
+            for ghost in list(getattr(owner, '_ghosts', ())):
+                if callable(ghost):
+                    count = _argslen(ghost)
+                    if count > 0:
+                        result = ghost(partner)
+                    else:
+                        result = ghost()
+                    if result:
+                        return True
+        return False
+    return callout
 
 
 def _nat_flush(sc, w):

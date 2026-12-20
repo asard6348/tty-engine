@@ -552,6 +552,8 @@ class joint(_lerpable, _keyed):
                 if shared is not None and shared.follower is theirs and shared.alive and not shared.colliding:
                     return True
             return False
+        sibling._pure = True
+        sibling._stateless = True
         self._ghostcb = sibling
         obj._ghosts.append(sibling)
         self._assign(kwargs.get('joints', ()))
