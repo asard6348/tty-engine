@@ -28,6 +28,8 @@ def wrap_property(component_attr: str, prop: property) -> property:
 
 from decimal import Decimal as _plain_decimal
 from .exact import Dec as _Dec
+from sys import modules as _modules
+from . import purity as _purity
 from . import ansi
 from . import axes as _ax
 from . import orient as _orient
@@ -616,6 +618,8 @@ class Scene:
                 cb()
 
     def tick(self, physics=True):
+        if len(_modules) != _purity._seen[0]:
+            _purity.check()
         objs = self._objs
         if physics:
             key, snap, phys = self._roster()[:3]

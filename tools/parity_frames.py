@@ -1,4 +1,5 @@
 import os, sys, random, hashlib
+os.environ.setdefault("TTYENGINE_AUTOPURE","0")
 os.environ.setdefault("COLUMNS","140"); os.environ.setdefault("LINES","45")
 from ttyengine import scene as sm
 SHAPES=["###\n# #\n###","@@@@","##\n##","#####","o","#","##"]

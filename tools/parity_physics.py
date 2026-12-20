@@ -1,4 +1,5 @@
 import os, random, sys, importlib
+os.environ.setdefault("TTYENGINE_AUTOPURE","0")
 os.environ.setdefault("COLUMNS","140"); os.environ.setdefault("LINES","45")
 from ttyengine import scene as sm
 P=importlib.import_module("ttyengine.components.physics")

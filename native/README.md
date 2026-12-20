@@ -56,6 +56,10 @@ tracked and an old one can disagree with the Python code.
 `TTYENGINE_PURE=1` forces the pure Python path. `Compositor.native = False` turns the native
 compositor off for one compositor.
 
+`ttyengine.purity` switches to the pure path at run time when project code writes to engine
+internals (see the main README). It nulls the same module-level handles as `TTYENGINE_PURE=1`
+and lets live scenes fall back to Python for the following ticks.
+
 ## The rule every stage follows
 
 1. The native path must produce results that are **bit-identical** to the Python path.

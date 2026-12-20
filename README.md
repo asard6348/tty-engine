@@ -144,6 +144,8 @@ For a clone of the repository, `pip install -e .` builds the core next to the so
 
 Set the environment variable `TTYENGINE_PURE=1` to force the pure Python code, for example to compare speed or to rule the core out when debugging. Parts the core does not support (a touch callback that is not marked [pure](#usage-guide), joints, solid axes, a rotated camera or projected scene) fall back to Python automatically for that body or frame. See [`native/README.md`](native/README.md) for what is native and what is not.
 
+The engine also switches itself to pure Python when your own code writes to engine internals, because the core keeps a native copy of body state that such writes would not update. On the first tick (and whenever new modules are imported) the project's source files are scanned for assignments, `del`, item stores, mutating calls (`append`, `update`, ...) and `setattr` on underscore attributes the engine defines. Reading internals is fine, and so is `_ghosts`. Modules that import `unittest` or `pytest` are not scanned. When something is found you get one `RuntimeWarning` naming the file and line, and the whole process runs pure from then on. To keep the core anyway, mark the line with `# ttyengine: native-ok`, call `ttyengine.purity.allow_internal('_name')`, or set `TTYENGINE_AUTOPURE=0`. A module containing a `# ttyengine: pure` comment forces pure Python by itself, and `ttyengine.purity.force()` does the same from code. The scan is static, so `getattr`-built names and code generated at run time are not seen.
+
 </details>
 
 ## Quick start

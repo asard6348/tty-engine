@@ -6,6 +6,7 @@ from itertools import repeat
 from operator import attrgetter as _attrgetter, is_ as _is
 from decimal import Decimal as _plain_decimal
 from .. import exact as _exact
+from .. import purity as _purity
 from ..exact import Dec as _Dec
 from .. import axes as _ax
 from ..projection import spin
@@ -1922,7 +1923,7 @@ def _nat_check(sc):
 
 
 def _nat_begin(sc):
-    if '_nat_world' not in sc.__dict__ or _exact._active[0]:
+    if '_nat_world' not in sc.__dict__ or _exact._active[0] or _purity.forced[0]:
         return
     _nat_check(sc)
     sc._nat_live = True
