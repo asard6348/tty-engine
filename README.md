@@ -144,7 +144,7 @@ For a clone of the repository, `pip install -e .` builds the core next to the so
 
 Set the environment variable `TTYENGINE_PURE=1` to force the pure Python code, for example to compare speed or to rule the core out when debugging. Parts the core does not support (a touch callback that is not marked [pure](#usage-guide), joints, solid axes, a rotated camera or projected scene) fall back to Python automatically for that body or frame. See [`native/README.md`](native/README.md) for what is native and what is not.
 
-The engine also switches itself to pure Python when your own code writes to engine internals, because the core keeps a native copy of body state that such writes would not update. On the first tick (and whenever new modules are imported) the project's source files are scanned for assignments, `del`, item stores, mutating calls (`append`, `update`, ...) and `setattr` on underscore attributes the engine defines. Reading internals is fine, and so is `_ghosts`. Modules that import `unittest` or `pytest` are not scanned. When something is found you get one `RuntimeWarning` naming the file and line, and the whole process runs pure from then on. To keep the core anyway, mark the line with `# ttyengine: native-ok`, call `ttyengine.purity.allow_internal('_name')`, or set `TTYENGINE_AUTOPURE=0`. A module containing a `# ttyengine: pure` comment forces pure Python by itself, and `ttyengine.purity.force()` does the same from code. The scan is static, so `getattr`-built names and code generated at run time are not seen.
+The engine also switches itself to pure Python when your own code writes to engine internals, because the core keeps a native copy of body state that such writes would not update. On the first tick (and whenever new modules are imported) the project's source files are scanned for assignments, `del`, item stores, mutating calls (`append`, `update`, ...) and `setattr` on underscore attributes the engine defines. Reading internals is fine, and so is `_ghosts`. Modules that import `unittest` or `pytest` are not scanned. When something is found you get one `RuntimeWarning` naming the file and line, and the whole process runs pure from then on. To keep the core anyway, mark the line with `# ttyengine: native-ok`, call `ttyengine.purity.allow_internal('_name')`, or set `TTYENGINE_AUTOPURE=0`. A module containing a `# ttyengine: pure` comment forces pure Python by itself, and `ttyengine.purity.force()` does the same from code. The scan is static, so `getattr`-built names and code generated at run time are not seen. The `RuntimeWarning` is only raised when stderr is not the game's own terminal (a redirected stderr, tests, CI); on a terminal in use the message is held back and written once when `Session.run` returns, so it never lands in the middle of a frame. The switch is also shown as the first line of the `Session.debug()` window, whether that window was opened before or after the switch. `ttyengine.purity.is_active()` and `ttyengine.purity.cause()` tell a game about it, and `ttyengine.purity.on_switch(callback)` calls `callback(cause)` when it happens (immediately if it already has). The engine never opens a window by itself.
 
 </details>
 
@@ -930,6 +930,50 @@ sync.attach(session)                 # pump the network inside the frame loop
 - **Replicas.** An object owned by another node is frozen: the local physics and joints skip it and the owner's values are applied instead. `Sync(replicas='live')` keeps simulating it between updates. When an owner leaves, `orphans='drop'` removes its objects, `'adopt'` gives them to the lowest remaining node id and `'keep'` leaves them in place.
 - **Reliability.** `share(..., reliable=False)` sends variable changes as latest-wins datagrams and refreshes the full state every `Sync(resync=1.0)` seconds so lost packets heal. Creating and removing entities is always reliable. `Sync(rate=30)` limits how often changes are sent.
 - **Unshareable values.** Values that cannot travel, such as the functions used for `light.affect` or `force.affect`, are skipped and listed in `sync.skipped`. Naming one in `vars=` raises `NetError`. Custom components join in with `net.register(MyComponent)`.
+
+</details>
+
+<details>
+<summary><b>Debug window</b></summary>
+
+`session.debug()` (or `scene.debug()`) opens a second terminal window next to the game; `session.undebug()` closes it. Nothing is opened unless you ask for it, and the engine itself only needs `ttyengine/debug.py`, not the launcher.
+
+- **Info.** Whatever you assign to `session.dinfo` or `scene.dinfo` (a string, a dict of `name: value` lines, or a list) is shown in the window and refreshed on every assignment. The state of the automatic pure Python switch is shown on the first line.
+- **Errors.** A runtime error in the simulation, including errors raised in other threads, is shown with its traceback in the window, which then waits for Enter. Without a debug window the error is shown after the simulation stops, as before.
+- **Menu.** The last row of the window is a menu driven by keys typed in that window: `p` pause/resume, `n` step over, `s` step into, `o` step out, `q` close the window. The keys are read with the terminal fallback tier of `input_handler`, so no extra package is needed.
+- **Pausing.** Pausing freezes the whole simulation: every world of every session in a `Simulation` stops (handle `update` callbacks, `scene.tick`, physics, joints, lights), handle clocks and timers are held, rendering stops so the last frame stays on screen, and each session's sound mixer is paused. A mixer you had paused yourself stays paused after resuming. The game window keeps reading input. Closing the window while paused resumes everything.
+- **Stepping.** *Step over* runs one whole frame and pauses again. *Step into* runs one frame but stops before every body's physics step and every joint/light step, showing which one in the menu; `n` or `s` moves to the next stop. *Step out* finishes the frame and pauses. `p` at a stop resumes running. Stepping runs the exact same physics code as a normal frame, so the results are identical to an unpaused run; during *step into* the native core is bypassed for that frame, one body at a time.
+- **Games that call `scene.tick()` themselves** can honour the pause with `if scene.debug_frame(): scene.tick()`.
+
+</details>
+
+<details>
+<summary><b>Native functions</b></summary>
+
+`@ttyengine.native` compiles a plain numeric Python function to compact bytecode that runs inside the prebuilt native core, with no compiler needed on your machine. The result is the same as the Python function bit for bit, and the Python function is always kept: anything the compiler or the VM cannot handle runs the original code instead.
+
+```python
+import math
+import ttyengine
+
+@ttyengine.native
+def sag(x: float, spread: float, steps: int) -> float:
+    total = 0.0
+    for i in range(steps):
+        d = x - i * spread
+        if d > 0.0:
+            total += math.sqrt(d) * 0.5
+    return total
+
+sag(12.5, 0.25, 40)
+```
+
+- **What is supported.** Parameters and the return value annotated `int`, `float` or `bool` (or a tuple of them, `-> (float, float)`), local variables of one type each, `+ - * / // %`, bit operations on ints, comparisons (chained too), `and`/`or`/`not`, `if`/`elif`/`else`, conditional expressions, `while`, `for ... in range(...)`, `break`, `continue`, `return`, `abs`, `min`, `max`, `int`, `float`, `round`, `math.sqrt`, `math.floor`, `math.ceil`, `math.fabs`, `math.pi`, and module level numeric constants. Ints are 64-bit inside the VM.
+- **What is not.** `**`, strings, lists, objects and attributes, calls to other functions, closures, default arguments, `*args`. The first rejection reason is stored on the function: `ttyengine.nativefn.reason(fn)` returns it (or `None` when compiled), and `@ttyengine.native(strict=True)` raises `NativeError` with it instead.
+- **Exact types.** The VM runs only when every argument has exactly the annotated type, so pass `2.0` for a `float` parameter, not `2`. Anything else (an int for a float, a huge int, a keyword argument, an arithmetic overflow, a division by zero, a negative square root) runs the original function, which then returns or raises exactly what it always did. `fn.calls` and `fn.fallbacks` tell you how often the VM ran.
+- **Globals.** A module level number used inside the function is read when the function is compiled and checked on every call; if it was reassigned, that call runs in Python.
+- **When it pays.** A call costs a fixed 40 ns or so more than a Python call, so a function that is only a few operations gets slower. Loops with real arithmetic in them run about 2.5 to 3.5 times faster on Python 3.13 (more on older Pythons). Measure with your own function before keeping it.
+- `TTYENGINE_PURE=1` turns the decorator into a no-op that records the reason. Long loops release the interpreter lock and can still be interrupted with Ctrl+C.
 
 </details>
 

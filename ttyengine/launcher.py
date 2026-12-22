@@ -1,80 +1,8 @@
 import os, sys, time, gc, threading, traceback, contextlib, inspect, ctypes, socket, subprocess, tempfile, shlex
 from types import SimpleNamespace
 from . import ansi
+from . import purity
 from .errors import attempt, highlight_traceback, capture, pending, raise_pending
-
-DEBUG_HOLD = ansi.osc('777;hold')
-DEBUG_RECEIVER = r"""
-import sys, socket, codecs
-if sys.platform == "win32":
-    import ctypes
-    kernel32 = ctypes.windll.kernel32
-    kernel32.SetConsoleMode(kernel32.GetStdHandle(-11), 7)
-    if __BACK__:
-        hwnd = kernel32.GetConsoleWindow()
-        if hwnd: ctypes.windll.user32.SetWindowPos(hwnd, 1, 0, 0, 0, 0, 19)
-out = sys.stdout
-out.write(__OPEN__)
-out.flush()
-sock = socket.socket()
-sock.connect(("127.0.0.1", __PORT__))
-decode = codecs.getincrementaldecoder("utf-8")("replace").decode
-hold = False
-marker = __HOLD__
-while True:
-    data = sock.recv(65536)
-    if not data:
-        break
-    text = decode(data)
-    if marker in text:
-        text = text.replace(marker, "")
-        hold = True
-    out.write(text)
-    out.flush()
-out.write(__CLOSE__)
-out.flush()
-if hold:
-    try: input()
-    except Exception: pass
-"""
-
-def spawn_console(script):
-    if sys.platform == "win32":
-        for cmd in (['conhost.exe', sys.executable, '-c', script], [sys.executable, '-c', script]):
-            try:
-                return subprocess.Popen(cmd, creationflags=subprocess.CREATE_NEW_CONSOLE)
-            except FileNotFoundError:
-                continue
-        return None
-    if sys.platform == "darwin":
-        fd, path = tempfile.mkstemp(prefix='ttyengine_debug_', suffix='.py')
-        with os.fdopen(fd, 'w') as f:
-            f.write(script)
-        command = f'{shlex.quote(sys.executable)} {shlex.quote(path)}; rm -f {shlex.quote(path)}; exit'
-        command = command.replace('\\', '\\\\').replace('"', '\\"')
-        return subprocess.Popen(['osascript', '-e', f'tell application "Terminal" to do script "{command}"'],
-                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    for term in ['x-terminal-emulator', 'gnome-terminal', 'xterm', 'konsole']:
-        try:
-            return subprocess.Popen([term, '--' if term == 'gnome-terminal' else '-e', sys.executable, '-c', script],
-                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                    stderr=subprocess.DEVNULL, close_fds=True)
-        except FileNotFoundError:
-            continue
-    return None
-
-def format_dinfo(value):
-    if value is None:
-        lines = []
-    elif isinstance(value, str):
-        lines = value.split('\n')
-    elif isinstance(value, dict):
-        lines = [line for k, v in value.items() for line in f'{k}: {v}'.split('\n')]
-    elif isinstance(value, (list, tuple, set, frozenset)):
-        lines = [line for v in value for line in str(v).split('\n')]
-    else:
-        lines = str(value).split('\n')
-    return ansi.HOME + (ansi.ERASE_LINE + '\n').join(lines) + ansi.ERASE_LINE + ansi.ERASE_BELOW
 
 def getargs(func, args):
     if not callable(func): return {}
@@ -601,7 +529,6 @@ class Session():
         self.running = False
         self._pause = False
         self._dinfo = None
-        self._debug = None
         self._sync_available = None
         self._latency = measure_latency()
         self._idle_scene = scene.Scene() if self.apis['style'] else None
@@ -671,79 +598,73 @@ class Session():
     @dinfo.setter
     def dinfo(self, value):
         self._dinfo = value
-        self._debug_push()
+        sc = self._debug_scene()
+        if sc is not None and sc.debugger is not None:
+            sc.dinfo = value
+
+    def _debug_scene(self):
+        if self.worlds:
+            return self.worlds[-1].scene
+        return self._idle_scene
+
+    @property
+    def _debug(self):
+        sc = self._debug_scene()
+        return sc.debugger if sc is not None else None
 
     def debug(self, title=None, back=False):
-        if self._debug is not None:
-            return True
-        server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        try:
-            server.bind(('127.0.0.1', 0))
-            server.listen(1)
-            opening = ((ansi.osc('0;' + title) if title is not None else '')
-                       + ansi.mode(1049, False) + ansi.mode(1049, True) + ansi.mode(25, False) + ansi.CLEAR + ansi.HOME)
-            script = (DEBUG_RECEIVER
-                      .replace('__OPEN__', repr(opening))
-                      .replace('__HOLD__', repr(DEBUG_HOLD))
-                      .replace('__CLOSE__', repr(ansi.mode(25, True)))
-                      .replace('__PORT__', str(server.getsockname()[1]))
-                      .replace('__BACK__', repr(bool(back))))
-            proc = spawn_console(script)
-            if proc is None:
-                return False
-            server.settimeout(5)
-            try:
-                conn, _ = server.accept()
-            except socket.timeout:
-                try: proc.kill()
-                except Exception: pass
-                return False
-        finally:
-            server.close()
-        conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        conn.settimeout(1.0)
-        try: sys.stdout.reconfigure(encoding='utf-8')
-        except Exception: pass
-        self._debug = {'proc': proc, 'conn': conn, 'last': None, 'hold': False}
+        sc = self._debug_scene()
+        if sc is None:
+            return False
+        if self._dinfo is not None:
+            sc.dinfo = self._dinfo
+        if not sc.debug(title, back):
+            return False
+        sc.debugger.on_pause(self._debug_hold)
         if self.inp and self.inp.wf:
             self.inp.focused = False
-        self._debug_push()
         return True
 
     def undebug(self):
-        d, self._debug = self._debug, None
-        if d is None:
-            return
-        try: d['conn'].close()
-        except OSError: pass
-        if sys.platform != 'darwin' and not d['hold']:
-            try: d['proc'].kill()
-            except Exception: pass
-        if self.inp and self.inp.wf:
-            self.inp.focused = True
+        for sc in [w.scene for w in self.worlds] + [self._idle_scene]:
+            if sc is not None and sc.debugger is not None:
+                sc.undebug()
+                if self.inp and self.inp.wf:
+                    self.inp.focused = True
 
-    def _debug_send(self, frame):
-        try:
-            self._debug['conn'].sendall(frame.encode('utf-8'))
-            return True
-        except (OSError, ValueError):
-            self.undebug()
-            return False
+    def _debug_sessions(self):
+        sim = getattr(self, 'simulation', None)
+        if sim is not None and self in sim.sessions:
+            return list(sim.sessions)
+        return [self]
 
-    def _debug_push(self):
-        d = self._debug
-        if d is None:
-            return
-        frame = format_dinfo(self._dinfo)
-        if frame != d['last'] and self._debug_send(frame):
-            d['last'] = frame
+    def _debug_hold(self, paused):
+        for session in self._debug_sessions():
+            for world in list(session.worlds):
+                for handle in list(world.handles):
+                    handle._hold(paused)
+            mixer = session.sound
+            if mixer is None:
+                continue
+            if paused:
+                session._debug_sound = mixer.paused
+                mixer.pause()
+            elif session.__dict__.pop('_debug_sound', True) is False:
+                mixer.resume()
+
+    def _debug_gate(self, itworlds):
+        if itworlds:
+            sc = self._debug_scene()
+            if sc is not None and not sc.debug_frame():
+                for world in itworlds:
+                    world._frame_t = None
+                return []
+        return itworlds
 
     def _debug_trace(self):
-        d = self._debug
-        if d is None:
-            return
-        d['hold'] = True
-        self._debug_send(ansi.CLEAR_ALL + highlight_traceback(traceback.format_exc()) + DEBUG_HOLD)
+        dbg = self._debug
+        if dbg is not None:
+            dbg.trace()
 
     def _listener(self):
         if not self.worlds:
@@ -961,6 +882,7 @@ class Session():
                                 ready_fps.add(fps)
 
                         itworlds = [w for w in self.worlds if not w.pause and w.scene.framerate in ready_fps and w.tick_ready()]
+                        itworlds = self._debug_gate(itworlds)
 
                         region = self._resolve_region()
                         for idx, world in enumerate(itworlds):
@@ -1046,6 +968,7 @@ class Session():
 
     def run(self, **kwargs):
         attempt(lambda: self.run_attempt(**kwargs), self._debug_trace)
+        purity.flush_notice()
 
     def _wake(self):
         with self._resume:

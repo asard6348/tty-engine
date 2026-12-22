@@ -33,7 +33,7 @@ def _installed_version():
         return None
 
 
-__all__ = ["Session", "World", "Simulation", "Task", "start", "net", "pure", "stateless", "purity", "__version__"]
+__all__ = ["Session", "World", "Simulation", "Task", "start", "net", "pure", "stateless", "native", "purity", "__version__"]
 
 
 import importlib
@@ -52,6 +52,8 @@ def __getattr__(name):
         return importlib.import_module(".components.shared", __name__).pure
     if name == "purity":
         return importlib.import_module(".purity", __name__)
+    if name == "native":
+        return importlib.import_module(".nativefn", __name__).native
     if name == "stateless":
         return importlib.import_module(".components.shared", __name__).stateless
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

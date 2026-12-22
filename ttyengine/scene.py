@@ -30,6 +30,7 @@ from decimal import Decimal as _plain_decimal
 from .exact import Dec as _Dec
 from sys import modules as _modules
 from . import purity as _purity
+from .debug import Debugger
 from . import ansi
 from . import axes as _ax
 from . import orient as _orient
@@ -401,6 +402,13 @@ class obj:
         self.scene._getlast(True)
 
 
+def _label(o):
+    tf = getattr(o, 'transform', None)
+    if tf is None:
+        return type(o).__name__
+    return '%s at (%.1f, %.1f)' % (type(o).__name__, tf.x, tf.y)
+
+
 class Scene:
     @property
     def objs(self):
@@ -436,7 +444,8 @@ class Scene:
 
     def __init__(self):
         self.objs = []
-        self.dinfo = []
+        self._dinfo = None
+        self._debugger = None
         self.pending = []
         self._maxframerate = 60
         self.framerate = 60
@@ -620,6 +629,7 @@ class Scene:
     def tick(self, physics=True):
         if len(_modules) != _purity._seen[0]:
             _purity.check()
+        dbg = self._debugger
         objs = self._objs
         if physics:
             key, snap, phys = self._roster()[:3]
@@ -634,7 +644,10 @@ class Scene:
                 total = len(listed)
                 pos = 0
                 while pos < total:
-                    ran = _nat_run(self, listed, pos)
+                    gated = dbg is not None and dbg.gating
+                    if gated:
+                        dbg.gate('physics %d/%d %s' % (pos + 1, total, _label(listed[pos])))
+                    ran = None if gated else _nat_run(self, listed, pos)
                     o = None
                     if ran is not None:
                         pos, status, payload = ran
@@ -683,6 +696,8 @@ class Scene:
         key, snap, _, _, joints, _ = self._roster()
         for i in joints:
             o = snap[i]
+            if dbg is not None and dbg.gating:
+                dbg.gate('joints/lights %s' % _label(o))
             jnt = getattr(o, 'joint', None)
             if physics and jnt is not None and not o._remote:
                 jnt.step()
@@ -698,6 +713,44 @@ class Scene:
                     if lgt is not None:
                         lgt.step()
                 break
+        if dbg is not None:
+            dbg.end_frame()
+
+    @property
+    def dinfo(self):
+        return self._dinfo
+
+    @dinfo.setter
+    def dinfo(self, value):
+        self._dinfo = value
+        dbg = self._debugger
+        if dbg is not None:
+            dbg.info = value
+            dbg.push()
+
+    @property
+    def debugger(self):
+        return self._debugger
+
+    def debug(self, title=None, back=False):
+        dbg = self._debugger
+        if dbg is None:
+            dbg = self._debugger = Debugger(self)
+        dbg.info = self._dinfo
+        if dbg.open(title, back):
+            return True
+        if not dbg.is_open:
+            self._debugger = None
+        return False
+
+    def undebug(self):
+        dbg, self._debugger = self._debugger, None
+        if dbg is not None:
+            dbg.close()
+
+    def debug_frame(self):
+        dbg = self._debugger
+        return True if dbg is None else dbg.frame()
 
     @property
     def compositor(self):

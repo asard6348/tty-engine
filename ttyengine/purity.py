@@ -4,6 +4,7 @@ import sys
 import sysconfig
 import tokenize
 import warnings
+import weakref
 
 from . import exact as _exact
 
@@ -11,6 +12,8 @@ forced = [False]
 reason = [None]
 _allowed = {'_ghosts'}
 _seen = [0]
+_listeners = []
+_pending = [None]
 _done = set()
 _MUTATORS = frozenset(('append', 'extend', 'insert', 'remove', 'pop', 'clear', 'update', 'add',
                        'discard', 'sort', 'reverse', 'setdefault', 'popitem', 'appendleft', 'popleft'))
@@ -19,11 +22,30 @@ _OK = 'ttyengine: native-ok'
 _FORCE = 'ttyengine: pure'
 
 
-def force(why=None):
+def is_active():
+    return forced[0]
+
+
+def cause():
+    return reason[0]
+
+
+def on_switch(callback):
+    try:
+        ref = weakref.WeakMethod(callback)
+    except TypeError:
+        ref = lambda: callback
+    if ref not in _listeners:
+        _listeners.append(ref)
+    if forced[0]:
+        callback(reason[0])
+
+
+def force(cause=None):
     if forced[0]:
         return
     forced[0] = True
-    reason[0] = why
+    reason[0] = cause
     package = __name__.rpartition('.')[0]
     for name, attr in _exact._MODULES:
         module = sys.modules.get(package + '.' + name)
@@ -32,6 +54,39 @@ def force(why=None):
     compositor = sys.modules.get(package + '.compositor')
     if compositor is not None:
         compositor.Compositor.native = False
+    for ref in list(_listeners):
+        callback = ref()
+        if callback is None:
+            _listeners.remove(ref)
+            continue
+        try:
+            callback(cause)
+        except Exception:
+            pass
+
+
+def _screen_owned():
+    try:
+        return bool(sys.stderr.isatty() and sys.stdout.isatty())
+    except (AttributeError, ValueError):
+        return False
+
+
+def _announce(text):
+    if _screen_owned():
+        _pending[0] = text
+    else:
+        warnings.warn(text, RuntimeWarning, stacklevel=4)
+
+
+def flush_notice():
+    text, _pending[0] = _pending[0], None
+    if text:
+        try:
+            sys.stderr.write(text + '\n')
+            sys.stderr.flush()
+        except (AttributeError, ValueError, OSError):
+            pass
 
 
 def allow_internal(*names):
@@ -120,8 +175,8 @@ def check():
             else:
                 line, name = hits[0]
                 why = '%s:%d writes to the engine internal %s' % (path, line, name)
-            warnings.warn('ttyengine: running pure Python because %s. Mark intended lines with "# ttyengine: native-ok", '
-                          'call ttyengine.purity.allow_internal(%r) or set TTYENGINE_AUTOPURE=0 to keep the native core.'
-                          % (why, hits[0][1] if hits else '_name'), RuntimeWarning, stacklevel=3)
+            _announce('ttyengine: running pure Python because %s. Mark intended lines with "# ttyengine: native-ok", '
+                      'call ttyengine.purity.allow_internal(%r) or set TTYENGINE_AUTOPURE=0 to keep the native core.'
+                      % (why, hits[0][1] if hits else '_name'))
             force(why)
             return
