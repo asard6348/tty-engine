@@ -38,11 +38,31 @@ marker = re.compile("\x1b\\]777;(hold|status;([^\x07]*))\x07")
 head = "\x1b]777;"
 hold = False
 status = ""
+shown = ""
+lock = threading.Lock()
+def size():
+    try:
+        cols, rows = os.get_terminal_size(out.fileno())
+    except (OSError, ValueError):
+        cols, rows = shutil.get_terminal_size()
+    return cols or 80, rows or 24
 def bar():
-    cols, rows = shutil.get_terminal_size()
+    cols, rows = size()
     text = (" " + status + "  |  " + menu) if status else (" " + menu)
-    out.write("\x1b7\x1b[%d;1H\x1b[7m%s\x1b[0m\x1b8" % (rows, text[:cols].ljust(cols)))
+    out.write("\x1b7\x1b[1;%dr\x1b[%d;1H\x1b[7m%s\x1b[0m\x1b8" % (max(rows - 1, 2), rows, text[:cols].ljust(cols)))
     out.flush()
+def watch():
+    seen = size()
+    while True:
+        time.sleep(0.1)
+        now = size()
+        if now == seen:
+            continue
+        seen = now
+        with lock:
+            out.write("\x1b[r\x1b[2J\x1b[1;%dr\x1b[H" % max(now[1] - 1, 2))
+            out.write(shown)
+            bar()
 def keys():
     try:
         from ttyengine.input_handler import inp
@@ -64,6 +84,8 @@ def keys():
             except Exception: pass
             time.sleep(0.01)
 threading.Thread(target=keys, daemon=True).start()
+bar()
+threading.Thread(target=watch, daemon=True).start()
 buf = ""
 while True:
     data = sock.recv(65536)
@@ -87,8 +109,13 @@ while True:
         rest = rest[:cut]
     parts.append(rest)
     buf = keep
-    out.write("".join(parts))
-    bar()
+    text = "".join(parts)
+    with lock:
+        start = max(text.rfind("\x1b[H"), text.rfind("\x1b[2J"))
+        shown = text[start:] if start >= 0 else (shown + text)[-200000:]
+        out.write(text)
+        bar()
+out.write("\x1b[r")
 out.write(__CLOSE__)
 out.flush()
 if hold:
