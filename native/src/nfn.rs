@@ -344,6 +344,8 @@ pub struct NativeFn {
     qualname: Py<PyString>,
     module: PyObject,
     doc: PyObject,
+    pure: bool,
+    stateless: bool,
     calls: AtomicU64,
     fallbacks: AtomicU64,
 }
@@ -450,6 +452,16 @@ impl NativeFn {
     }
 
     #[getter]
+    fn _pure(&self) -> bool {
+        self.pure
+    }
+
+    #[getter]
+    fn _stateless(&self) -> bool {
+        self.stateless
+    }
+
+    #[getter]
     fn compiled(&self) -> bool {
         true
     }
@@ -505,7 +517,7 @@ pub fn nfn_enable(on: bool) {
 }
 
 #[pyfunction]
-#[pyo3(signature = (code, init, params, rets, guards, fallback, name, qualname, module, doc))]
+#[pyo3(signature = (code, init, params, rets, guards, fallback, name, qualname, module, doc, pure=false, stateless=false))]
 #[allow(clippy::too_many_arguments)]
 pub fn nfn_build(
     py: Python<'_>,
@@ -519,6 +531,8 @@ pub fn nfn_build(
     qualname: Py<PyString>,
     module: PyObject,
     doc: PyObject,
+    pure: bool,
+    stateless: bool,
 ) -> PyResult<NativeFn> {
     let n = init.len();
     let rets: Vec<u8> = rets.into_bytes();
@@ -576,6 +590,8 @@ pub fn nfn_build(
         qualname,
         module,
         doc,
+        pure: pure || stateless,
+        stateless,
         calls: AtomicU64::new(0),
         fallbacks: AtomicU64::new(0),
     })

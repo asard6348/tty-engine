@@ -973,6 +973,7 @@ sag(12.5, 0.25, 40)
 - **Exact types.** The VM runs only when every argument has exactly the annotated type, so pass `2.0` for a `float` parameter, not `2`. Anything else (an int for a float, a huge int, a keyword argument, an arithmetic overflow, a division by zero, a negative square root) runs the original function, which then returns or raises exactly what it always did. `fn.calls` and `fn.fallbacks` tell you how often the VM ran.
 - **Globals.** A module level number used inside the function is read when the function is compiled and checked on every call; if it was reassigned, that call runs in Python.
 - **When it pays.** A call costs a fixed 40 ns or so more than a Python call, so a function that is only a few operations gets slower. Loops with real arithmetic in them run about 2.5 to 3.5 times faster on Python 3.13 (more on older Pythons). Measure with your own function before keeping it.
+- **Marking callbacks.** `@ttyengine.native(stateless=True)` does what `@ttyengine.stateless` does (see Stateless ghost functions) and `@ttyengine.native(pure=True)` what `@ttyengine.pure` does, so one decorator covers both. A function that cannot be compiled, such as a ghost function that reads attributes of the other object, still gets the mark and stays plain Python. `ttyengine.stateless` and `ttyengine.pure` keep working unchanged.
 - `TTYENGINE_PURE=1` turns the decorator into a no-op that records the reason. Long loops release the interpreter lock and can still be interrupted with Ctrl+C.
 
 </details>

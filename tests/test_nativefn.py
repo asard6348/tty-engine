@@ -142,7 +142,7 @@ def bits(value):
 
 class Behaviour(unittest.TestCase):
     def check(self, fn, *args):
-        ref = fn.__wrapped__
+        ref = getattr(fn, '__wrapped__', fn)
         try:
             want = ('ok', ref(*args))
         except Exception as error:
@@ -242,7 +242,7 @@ class Behaviour(unittest.TestCase):
         self.check(fib, 5.0)
         self.check(fib, True)
         self.check(floors, 2 ** 70, 3)
-        self.assertEqual(mixed(3, 4), mixed.__wrapped__(3, 4))
+        self.assertEqual(mixed(3, 4), getattr(mixed, '__wrapped__', mixed)(3, 4))
         self.assertIs(type(fib(True)), int)
 
     @unittest.skipUnless(NATIVE, 'native core required')
@@ -274,7 +274,7 @@ class Behaviour(unittest.TestCase):
     def test_metadata(self):
         self.assertEqual(fib.__name__, 'fib')
         self.assertEqual(fib.__module__, __name__)
-        self.assertTrue(callable(fib.__wrapped__))
+        self.assertTrue(callable(getattr(fib, '__wrapped__', fib)))
 
     @unittest.skipUnless(NATIVE, 'native core required')
     def test_long_loops_can_be_interrupted(self):

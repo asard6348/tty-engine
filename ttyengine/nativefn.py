@@ -757,7 +757,7 @@ def _parse(fn):
     raise _Reject('only plain functions can be compiled')
 
 
-def compile(fn):
+def compile(fn, pure=False, stateless=False):
     if _native is None:
         raise _Reject('the native core is not available (pure mode)')
     if not inspect.isfunction(fn):
@@ -769,12 +769,24 @@ def compile(fn):
     names = [(reg, kind) for reg, kind in params]
     return _native.nfn_build(
         code, init, names, rets, guards, fn, fn.__name__, fn.__qualname__, fn.__module__, fn.__doc__,
+        pure, stateless,
     )
 
 
-def _make(fn, strict):
+def _mark(fn, pure, stateless):
+    if stateless or pure:
+        try:
+            fn._pure = True
+            if stateless:
+                fn._stateless = True
+        except Exception:
+            pass
+    return fn
+
+
+def _make(fn, strict, pure=False, stateless=False):
     try:
-        return compile(fn)
+        return compile(fn, pure, stateless)
     except _Reject as error:
         reason = str(error)
     except Exception as error:
@@ -785,13 +797,13 @@ def _make(fn, strict):
         setattr(fn, _REASON, reason)
     except Exception:
         pass
-    return fn
+    return _mark(fn, pure, stateless)
 
 
-def native(fn=None, *, strict=False):
+def native(fn=None, *, strict=False, pure=False, stateless=False):
     if fn is None:
-        return lambda target: _make(target, strict)
-    return _make(fn, strict)
+        return lambda target: _make(target, strict, pure, stateless)
+    return _make(fn, strict, pure, stateless)
 
 
 def reason(fn):

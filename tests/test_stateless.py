@@ -11,6 +11,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 
 from test_native import build_world, snapshot
 from ttyengine.components.shared import pure, stateless
+from ttyengine.nativefn import native
 
 phys_mod = importlib.import_module("ttyengine.components.physics")
 
@@ -35,6 +36,10 @@ def arm(sc, seed, mark):
             return getattr(partner, "team", -1) == mine.team
         if mark == "stateless":
             return stateless(verdict)
+        if mark == "native":
+            return native(stateless=True)(verdict)
+        if mark == "native-pure":
+            return native(pure=True)(verdict)
         if mark == "pure":
             return pure(verdict)
         return verdict
@@ -83,6 +88,20 @@ class StatelessGhostTests(unittest.TestCase):
             self.assertEqual(fast, slow, "seed %d" % seed)
             engaged += tally[1] + tally[2]
         self.assertGreater(engaged, 200)
+
+    def test_native_decorator_marks_exactly_like_stateless(self):
+        for seed in range(4):
+            a = run(seed, True, "stateless")
+            b = run(seed, True, "native")
+            self.assertEqual(a[0], b[0], "seed %d" % seed)
+            self.assertEqual(a[2], b[2], "seed %d" % seed)
+
+    def test_native_pure_marks_like_pure(self):
+        for seed in range(4):
+            a = run(seed, True, "pure")
+            b = run(seed, True, "native-pure")
+            self.assertEqual(a[0], b[0], "seed %d" % seed)
+            self.assertEqual(a[2], b[2], "seed %d" % seed)
 
     def test_marked_callbacks_stay_native_unmarked_do_not(self):
         marked = [0, 0]
@@ -203,6 +222,27 @@ class StatelessGhostTests(unittest.TestCase):
                         sc.tick(True)
             finally:
                 phys_mod._nat_mod = saved
+
+    def test_native_flags_on_plain_and_compiled_functions(self):
+        def plain(other):
+            return other is None
+
+        marked = native(stateless=True)(plain)
+        self.assertTrue(marked._stateless and marked._pure)
+        only = native(pure=True)(lambda other: other is None)
+        self.assertTrue(only._pure)
+        self.assertFalse(getattr(only, "_stateless", False))
+
+        @native(stateless=True)
+        def number(x: float) -> bool:
+            return x > 1.0
+
+        self.assertTrue(number._stateless and number._pure)
+        self.assertEqual(number(2.0), True)
+        def untouched(other):
+            return other is None
+
+        self.assertFalse(getattr(native(untouched), "_stateless", False))
 
     def test_stateless_implies_pure(self):
         def f(other):
