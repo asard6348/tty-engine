@@ -757,6 +757,17 @@ def _parse(fn):
     raise _Reject('only plain functions can be compiled')
 
 
+class _ModuleName(str):
+    def __get__(self, obj, owner=None):
+        return self if obj is None else obj.__wrapped__.__module__
+
+
+def _restore_module(cls):
+    name = cls.__dict__.get('__module__')
+    if type(name) is str:
+        cls.__module__ = _ModuleName(name)
+
+
 def compile(fn, pure=False, stateless=False):
     if _native is None:
         raise _Reject('the native core is not available (pure mode)')
@@ -767,10 +778,12 @@ def compile(fn, pure=False, stateless=False):
     builder.build()
     code, init, params, rets, guards = builder.assemble()
     names = [(reg, kind) for reg, kind in params]
-    return _native.nfn_build(
+    built = _native.nfn_build(
         code, init, names, rets, guards, fn, fn.__name__, fn.__qualname__, fn.__module__, fn.__doc__,
         pure, stateless,
     )
+    _restore_module(type(built))
+    return built
 
 
 def _mark(fn, pure, stateless):

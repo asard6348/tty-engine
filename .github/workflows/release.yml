@@ -1,17 +1,15 @@
 name: Release
 
 on:
-  push:
-    branches: [main]
-    paths: [pyproject.toml]
-    tags:
-      - "*"
   workflow_dispatch:
+  release:
+    types: [published]
 
 concurrency: release-${{ github.ref }}
 
 jobs:
   version:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -25,23 +23,13 @@ jobs:
         id: version
         run: |
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            if [ "${GITHUB_REF_NAME#v}" != "$version" ]; then
-              echo "::error::tag $GITHUB_REF_NAME does not match the version $version in pyproject.toml"
-              exit 1
-            fi
-            release=true
-            tag=$GITHUB_REF_NAME
-          else
-            existing=$(git ls-remote --tags origin "refs/tags/$version" "refs/tags/v$version")
+          release=true
+          if [ -n "$(git ls-remote --tags origin "refs/tags/$version" "refs/tags/v$version")" ]; then
             release=false
-            tag=$version
-            if [ "$GITHUB_REF" = refs/heads/main ] && [ -z "$existing" ]; then
-              release=true
-            fi
+            echo "::notice::$version is already released"
           fi
           echo "release=$release" >> "$GITHUB_OUTPUT"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "tag=$version" >> "$GITHUB_OUTPUT"
 
   tests:
     needs: version
@@ -190,18 +178,21 @@ jobs:
           if-no-files-found: error
 
   publish-pypi:
-    needs: build
+    if: github.event_name == 'release'
     runs-on: ubuntu-latest
     environment:
       name: pypi
       url: https://pypi.org/project/ttyengine/
     permissions:
+      contents: read
       id-token: write
     steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: dist
-          path: dist/
+      - name: Download the files of the published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release download "$TAG" --dir dist --pattern '*.whl' --pattern '*.tar.gz'
 
       - uses: pypa/gh-action-pypi-publish@release/v1
 
@@ -224,9 +215,6 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.version.outputs.tag }}
         run: |
-          if [ "$GITHUB_REF_TYPE" != tag ] && [ -z "$(git ls-remote --tags origin "refs/tags/$TAG")" ]; then
-            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"
-          fi
           python3 - <<'PY'
           import re
           from pathlib import Path
@@ -247,4 +235,7 @@ jobs:
               "\n".join(bullets) + "\n" if bullets else "", encoding="utf-8"
           )
           PY
-          gh release create "$TAG" --draft --verify-tag --title "$TAG" --notes-file release_notes.md dist/*
+          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)" = true ]; then
+            gh release delete "$TAG" --yes
+          fi
+          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "$TAG" --notes-file release_notes.md dist/*

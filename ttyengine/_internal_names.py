@@ -693,6 +693,7 @@ NAMES = frozenset((
     '_resolved',
     '_restore',
     '_restore_length',
+    '_restore_module',
     '_restyle',
     '_resume',
     '_resynced',
