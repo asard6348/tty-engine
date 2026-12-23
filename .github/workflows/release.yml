@@ -2,11 +2,50 @@ name: Release
 
 on:
   push:
+    branches: [main]
+    paths: [pyproject.toml]
     tags:
       - "*"
+  workflow_dispatch:
+
+concurrency: release-${{ github.ref }}
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      release: ${{ steps.version.outputs.release }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Decide whether to release
+        id: version
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            if [ "${GITHUB_REF_NAME#v}" != "$version" ]; then
+              echo "::error::tag $GITHUB_REF_NAME does not match the version $version in pyproject.toml"
+              exit 1
+            fi
+            release=true
+            tag=$GITHUB_REF_NAME
+          else
+            existing=$(git ls-remote --tags origin "refs/tags/$version" "refs/tags/v$version")
+            release=false
+            tag=$version
+            if [ "$GITHUB_REF" = refs/heads/main ] && [ -z "$existing" ]; then
+              release=true
+            fi
+          fi
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
   tests:
+    needs: version
+    if: needs.version.outputs.release == 'true'
     permissions:
       contents: read
     uses: ./.github/workflows/tests.yml
@@ -22,19 +61,6 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-
-      - name: Check that the tag matches the package version
-        env:
-          TAG: ${{ github.ref_name }}
-        run: |
-          python - <<'PY'
-          import os, sys, tomllib
-          with open("pyproject.toml", "rb") as f:
-              version = tomllib.load(f)["project"]["version"]
-          tag = os.environ["TAG"]
-          if tag.removeprefix("v") != version:
-              sys.exit(f"tag {tag!r} does not match the version {version!r} in pyproject.toml")
-          PY
 
       - run: python -m pip install build twine
       - run: python -m build --sdist
@@ -180,7 +206,7 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@release/v1
 
   draft-release:
-    needs: build
+    needs: [version, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -196,8 +222,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.version.outputs.tag }}
         run: |
+          if [ "$GITHUB_REF_TYPE" != tag ] && [ -z "$(git ls-remote --tags origin "refs/tags/$TAG")" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"
+          fi
           python3 - <<'PY'
           import re
           from pathlib import Path
