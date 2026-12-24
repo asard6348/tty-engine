@@ -22,7 +22,7 @@ except ImportError:
 
 def make_scene():
     sc = scene_mod.Scene()
-    sc.termx, sc.termy, sc.dimx, sc.dimy = 100, 40, 100, 40
+    sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height = 100, 40, 100, 40
     return sc
 
 
@@ -54,7 +54,7 @@ class GridParityTests(unittest.TestCase):
             native.stale.update(objs)
             pure.stale.update(objs)
             if step == 20:
-                sc.solids.remove(objs.pop(3))
+                sc.physics.solids.remove(objs.pop(3))
                 extra = sc.obj().create("##", 0, 0, dynamic=False, solid=True)
                 objs.append(extra)
             for _ in range(60):
@@ -103,9 +103,9 @@ def build_world(seed, count, shapes, native, flat, mutate_plan=None, shift=0):
         phys_mod._nat_mod = None
     try:
         sc = make_scene()
-        sc.termx, sc.termy, sc.dimx, sc.dimy = 120, 40, 120, 40
-        sc.camx, sc.camy = -60, 20
-        sc.gravity = (0, -1)
+        sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height = 120, 40, 120, 40
+        sc.camera.transform.x, sc.camera.transform.y = -60, 20
+        sc.physics.gravity = (0, -1)
         rng = random.Random(seed)
         sc.obj().create("#" * 118, -59 + shift, -18 + shift, dynamic=False, solid=True)
         sc.obj().create("#\n" * 30, -60 + shift, -18 + shift, dynamic=False, solid=True)
@@ -207,8 +207,8 @@ class WorldParityTests(unittest.TestCase):
         for quantum in (1.0, 3.0):
             a = build_world(21, 30, self.shapes, True, False)
             b = build_world(21, 30, self.shapes, False, False)
-            a.rotation_quantum = quantum
-            b.rotation_quantum = quantum
+            a.physics.rotationstep = quantum
+            b.physics.rotationstep = quantum
             for frame in range(60):
                 a.tick(True)
                 b.tick(True)
@@ -283,9 +283,9 @@ class WorldParityTests(unittest.TestCase):
                 phys_mod._nat_mod = None
             try:
                 sc = make_scene()
-                sc.termx, sc.termy, sc.dimx, sc.dimy = 120, 40, 120, 40
-                sc.camx, sc.camy = -60, 20
-                sc.gravity = (0, -1)
+                sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height = 120, 40, 120, 40
+                sc.camera.transform.x, sc.camera.transform.y = -60, 20
+                sc.physics.gravity = (0, -1)
                 rng = random.Random(4)
                 sc.obj().create("#" * 118, -59, -18, dynamic=False, solid=True)
                 for _ in range(12):

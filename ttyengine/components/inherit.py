@@ -1,3 +1,4 @@
+from ..observe import once_only as _once_only
 from .shared import _HOLD, _argslen, _closure_refs
 
 import os
@@ -75,22 +76,10 @@ class _change_callback(metaclass=_metainit, init='_chinit'):
 
     def onchange(self, cb, once=False):
         if once:
-            match_attr = once if isinstance(once, str) else None
-            l = _argslen(cb)
-            fired = [False]
-            orig = cb
-            def wrapped(attr=None, old=None, internal=False):
-                if fired[0]: return
-                if match_attr is not None and attr != match_attr: return
-                fired[0] = True
-                if wrapped in self._onchangecb:
-                    del self._onchangecb[wrapped]
+            def remove(held):
+                if self._onchangecb.pop(held, None) is not None:
                     _watching(self)
-                if l > 2: orig(attr, old, internal)
-                elif l > 1: orig(attr, old)
-                elif l > 0: orig(attr)
-                else: orig()
-            cb = wrapped
+            cb = _once_only(cb, once if isinstance(once, str) else None, remove)
             self._onchangecb[cb] = 3
         else:
             self._onchangecb[cb] = _argslen(cb)
@@ -101,7 +90,7 @@ class _change_callback(metaclass=_metainit, init='_chinit'):
         return cb
 
     def offchange(self, cb):
-        self._onchangecb = {f:par for f,par in self._onchangecb.items() if f is not cb}
+        self._onchangecb = {f: par for f, par in self._onchangecb.items() if f is not cb and getattr(f, '__wrapped__', None) is not cb}
         _watching(self)
 
     def _change(self, attr, old):

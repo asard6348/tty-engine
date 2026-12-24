@@ -11,12 +11,12 @@ from ttyengine.ascii_styler import Shapes, Styler
 
 def make_scene(**cam):
     sc = scene_mod.Scene()
-    sc.termx, sc.termy, sc.dimx, sc.dimy = 60, 20, 60, 20
-    sc.camx, sc.camy = -30, 10
-    sc.gravity = (0, 0)
+    sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height = 60, 20, 60, 20
+    sc.camera.transform.x, sc.camera.transform.y = -30, 10
+    sc.physics.gravity = (0, 0)
     sc.ambient = 0.2
     for key, value in cam.items():
-        setattr(sc, key, value)
+        setattr(sc.camera.lens if key == 'perspective' else sc.camera.transform, key, value)
     return sc
 
 
@@ -38,8 +38,8 @@ class ProjectedLightTests(unittest.TestCase):
         return sc
 
     def test_depth_dims_the_light(self):
-        near = level(paint(self.build(0, camxrotation=1e-9)), 'X')
-        far = level(paint(self.build(8, camxrotation=1e-9)), 'X')
+        near = level(paint(self.build(0, xrotation=1e-9)), 'X')
+        far = level(paint(self.build(8, xrotation=1e-9)), 'X')
         self.assertIsNotNone(near)
         self.assertGreater(near, far or 0)
 
@@ -50,17 +50,17 @@ class ProjectedLightTests(unittest.TestCase):
 
     def test_sprite_layers_light_by_depth(self):
         def front(lightz):
-            sc = make_scene(camxrotation=1e-9)
+            sc = make_scene(xrotation=1e-9)
             sc.obj().create('o', 0, 0, z=lightz, light=dict(radius=12, shadows=False))
             sc.obj().create(None, 2, 0, z=0, sprite=Styler.sprite(['A', 'B'], step=6))
             return level(paint(sc), 'B') or 0
         self.assertGreater(front(6), front(0))
 
     def test_halo_follows_the_projected_centre(self):
-        sc = make_scene(camyrotation=90)
+        sc = make_scene(yrotation=90)
         l = sc.obj().create('o', 0, 0, z=4, light=dict(radius=5, glow=True, shadows=False))
         sc.tick(True)
-        rows = l.light.halo(__import__('ttyengine.projection', fromlist=['x']).camera(sc, (0, 0, 60, 20)), (0, 0, 60, 20))[1]
+        rows = l.light.halo(__import__('ttyengine.projection', fromlist=['x']).Projector(sc, (0, 0, 60, 20)), (0, 0, 60, 20))[1]
         cols = [x + i for _, x, a in rows for i in range(len(a))]
         self.assertTrue(cols)
         self.assertGreater((min(cols) + max(cols)) / 2, 33)
@@ -71,7 +71,7 @@ class ProjectedLightTests(unittest.TestCase):
             sc = make_scene(perspective=10)
             l = sc.obj().create('o', 0, 0, z=z, light=dict(radius=2, glow=True, shadows=False))
             sc.tick(True)
-            rows = l.light.halo(projection.camera(sc, (0, 0, 60, 20)), (0, 0, 60, 20))[1]
+            rows = l.light.halo(projection.Projector(sc, (0, 0, 60, 20)), (0, 0, 60, 20))[1]
             return len(rows)
         self.assertGreater(width(5), width(0))
 
@@ -80,15 +80,15 @@ class ProjectedLightTests(unittest.TestCase):
         sc = make_scene(perspective=10)
         l = sc.obj().create('o', 0, 0, z=12, light=dict(radius=5, glow=True))
         sc.tick(True)
-        self.assertEqual(l.light.halo(projection.camera(sc, (0, 0, 60, 20)), (0, 0, 60, 20)), (None, []))
+        self.assertEqual(l.light.halo(projection.Projector(sc, (0, 0, 60, 20)), (0, 0, 60, 20)), (None, []))
 
     def test_renders_with_glowing_lights(self):
-        sc = make_scene(camyrotation=30, perspective=20)
+        sc = make_scene(yrotation=30, perspective=20)
         sc.obj().create('o', 0, 0, z=3, light=dict(radius=6, glow=True))
         sc.obj().create('X', 3, 0)
         self.assertTrue(paint(sc))
-        sc.camyrotation = 0
-        sc.perspective = 0
+        sc.camera.transform.yrotation = 0
+        sc.camera.lens.perspective = 0
         self.assertTrue(paint(sc))
 
 
@@ -96,7 +96,7 @@ class ProjectedShadowTests(unittest.TestCase):
     def lit(self, wallz, targetz=0, project=True):
         sc = make_scene()
         if project:
-            sc.camxrotation = 1e-9
+            sc.camera.transform.xrotation = 1e-9
         sc.obj().create('o', 0, 0, z=0, light=dict(radius=20, shadows=True))
         sc.obj().create('#', 3, 0, z=wallz, dynamic=False, solid=True)
         sc.obj().create('X', 7, 0, z=targetz)
@@ -121,7 +121,7 @@ if __name__ == '__main__':
 
 class TurnedLightTests(unittest.TestCase):
     def layers(self, turn):
-        sc = make_scene(camxrotation=1e-9)
+        sc = make_scene(xrotation=1e-9)
         sc.obj().create('o', 0, 0, z=15, light=dict(radius=30, shadows=False))
         thing = sc.obj().create(None, 2, 0, z=0, sprite=Styler.sprite(['A', 'B'], step=10))
         thing.transform.yrotation = turn
@@ -134,12 +134,12 @@ class TurnedLightTests(unittest.TestCase):
         self.assertEqual(self.layers(180)[0], front)
 
     def lit_cube(self, faces, turn):
-        sc = make_scene(camxrotation=1e-9)
-        sc.perspective = 60
+        sc = make_scene(xrotation=1e-9)
+        sc.camera.lens.perspective = 60
         sc.ambient = 0.0
         cube = sc.obj().create(None, 0, 0, sprite=Shapes.block((10, 10, 10), filled=True, surface=True, uniform=True))
         cube.transform.yrotation = turn
-        sc.follow(cube)
+        sc.camera.follow(cube)
         sc.obj().create('o', 40, 0, z=30, light=dict(radius=200, alpha=0.6, mix=0, shadows=False, faces=faces))
         out = paint(sc)
         return sorted({int(m) for m in re.findall(r'\x1b\[38;2;(\d+);\d+;\d+m', out)})

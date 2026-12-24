@@ -2,6 +2,7 @@ from operator import attrgetter
 
 from .. import scene as _scene
 from .. import sprite as _sprite
+from ..camera import lens
 from ..components import force, joint, light, pen, physics, transform
 
 
@@ -138,7 +139,8 @@ def _light_spec():
 
 ORDER = [_transform_spec(),
          _default(physics, more=lambda target: tuple(key + 'vel' for key in target.scene._axes.names[2:])),
-         _joint_spec(), _light_spec(), _default(force), _default(pen)]
+         _joint_spec(), _light_spec(), _default(force), _default(pen),
+         _default(lens)]
 SPECS = {spec.name: spec for spec in ORDER}
 FLAT = {}
 
@@ -255,7 +257,15 @@ class SceneLayer(Layer):
     kind = 'scene'
     child = 'obj'
     children_mode = 'any'
-    names = ('axes', 'solidaxes', 'gravity', 'drag', 'precision', 'bouncethreshold', 'aspect', 'ambient')
+    names = ('axes', 'physics.solidaxes', 'physics.gravity', 'physics.drag', 'physics.precision',
+             'physics.bouncethreshold', 'aspect', 'ambient')
+
+    def get(self, target, group, var):
+        return attrgetter(var)(target)
+
+    def put(self, target, group, var, value):
+        head, _, name = var.rpartition('.')
+        setattr(attrgetter(head)(target) if head else target, name, value)
 
     def children(self, target):
         return [('obj', item) for item in list(target.objs)]

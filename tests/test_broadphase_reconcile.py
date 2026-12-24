@@ -38,7 +38,7 @@ def counting():
 def scenario(seed, grid):
     rng = random.Random(seed)
     sc = scene_mod.Scene()
-    sc.termx, sc.termy, sc.dimx, sc.dimy = 140, 45, 140, 45
+    sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height = 140, 45, 140, 45
     sc._broad.grid = sc._broad.grid if grid else None
     objs = []
 
@@ -68,17 +68,17 @@ def scenario(seed, grid):
             o.transform.x = o.transform.x + rng.randint(-12, 12)
             o.transform.y = o.transform.y + rng.randint(-6, 6)
         elif roll < 0.9:
-            shuffled = list(sc.solids)
+            shuffled = list(sc.physics.solids)
             rng.shuffle(shuffled)
-            sc.solids = shuffled
-        elif roll < 0.93 and sc.solids:
-            sc.solids = sc.solids + [rng.choice(sc.solids)]
+            sc.physics.solids = shuffled
+        elif roll < 0.93 and sc.physics.solids:
+            sc.physics.solids = sc.physics.solids + [rng.choice(sc.physics.solids)]
         elif roll < 0.945:
             extra = sc.obj().create(rng.choice(SHAPES), rng.randint(-60, 60), rng.randint(-20, 20), dynamic=False, solid=False)
             objs.append(extra)
-            sc.solids = sc.solids + [extra, extra]
-        elif roll < 0.96 and sc.solids:
-            sc.solids = sc.solids[: len(sc.solids) // 2]
+            sc.physics.solids = sc.physics.solids + [extra, extra]
+        elif roll < 0.96 and sc.physics.solids:
+            sc.physics.solids = sc.physics.solids[: len(sc.physics.solids) // 2]
         fresh = bp_mod.Broadphase(sc)
         if not grid:
             fresh.grid = None
@@ -115,12 +115,12 @@ class Reconcile(unittest.TestCase):
 
     def test_duplicate_entries_keep_the_first_position(self):
         sc = scene_mod.Scene()
-        sc.termx, sc.termy, sc.dimx, sc.dimy = 140, 45, 140, 45
+        sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height = 140, 45, 140, 45
         base = sc.obj().create("#", 30, 0, dynamic=False)
         e = sc.obj().create("#", 0, 0, dynamic=False, solid=False)
         x = sc.obj().create("#", 1, 0, dynamic=False, solid=False)
         sc._broad.near(-50, 50, -5, 5)
-        sc.solids = [base, e, x, e]
+        sc.physics.solids = [base, e, x, e]
         found = sc._broad.near(-10, 10, -5, 5)
         fresh = bp_mod.Broadphase(sc)
         self.assertEqual([id(o) for o in found], [id(o) for o in fresh.near(-10, 10, -5, 5)])

@@ -1,33 +1,6 @@
 import math
 import weakref
-_ARGS = {}
-def _argslen(cb):
-    try:
-        found = _ARGS.get(cb)
-    except TypeError:
-        import inspect
-        return len(inspect.signature(cb).parameters)
-    if found is None:
-        import inspect
-        if len(_ARGS) >= 256:
-            _ARGS.clear()
-        found = _ARGS[cb] = len(inspect.signature(cb).parameters)
-    return found
-def get_components(module):
-    import inspect
-    return [
-        cls for _, cls in inspect.getmembers(module, inspect.isclass)
-        if cls.__module__ == module.__name__ or cls.__module__.startswith(module.__name__ + '.')
-    ]
-def wrap_property(component_attr: str, prop: property) -> property:
-    def fget(self):
-        return prop.fget(getattr(self, component_attr))
-    def fset(self, value):
-        prop.fset(getattr(self, component_attr), value)
-    return property(fget, fset if prop.fset else None)
-
-from decimal import Decimal as _plain_decimal
-from .exact import Dec as _Dec
+import inspect
 from sys import modules as _modules
 from . import purity as _purity
 from .debug import Debugger
@@ -40,6 +13,8 @@ from . import components as _components
 from .ascii_styler import Styler
 from .compositor import Compositor
 from .broadphase import Broadphase
+from .observe import arity as _argslen
+from .groups import Canvas, Fog, Physics, View
 from .components.physics import _nat_begin, _nat_end, _nat_run
 from .components.transform import _arms
 _comps = []
@@ -47,7 +22,9 @@ _attrs = {}
 _temps = []
 _allcomps = {}
 _defls = []
-for _cls in get_components(_components):
+for _, _cls in inspect.getmembers(_components, inspect.isclass):
+    if not _cls.__module__.startswith(_components.__name__ + '.'):
+        continue
     defls = hasattr(_cls, '_owned')
     reqrs = hasattr(_cls, '_required')
     defl = hasattr(_cls, '_default')
@@ -399,7 +376,7 @@ class obj:
             self.scene.objs.remove(self)
         for name, _ in owned:
             delattr(self, name)
-        self.scene._getlast(True)
+        self.scene._last = None
 
 
 def _label(o):
@@ -449,41 +426,17 @@ class Scene:
         self.pending = []
         self._maxframerate = 60
         self.framerate = 60
-        self._oncamcb = {}
-        self._ondimcb = {}
-        self._ondimoffsetcb = {}
-        self._firing = False
-        self.termx = 120
-        self.termy = 30
-        self._dimx = self.termx
-        self._dimy = self.termy
-        self._dimxoffset = 0
-        self._dimyoffset = 0
-        self._last = {}
-        self._getlast(True)
-        self.solids = []
+        self._axes = _ax.DEFAULT
+        self._spun = weakref.WeakSet()
+        self._canvas = Canvas(self, 120, 30)
+        self._view = View(self, 120, 30)
+        self._last = None
+        self._physics = Physics(self)
+        self._fog = Fog(self)
         self._broad = Broadphase(self)
-        self.gravity = (0, 0)
-        self.drag = 1
-        self.precision = 0.5
-        self.bouncethreshold = 0.25
-        self._rotation_quantum = 0.0
         self.aspect = 0.5
         self.lights = []
         self.ambient = 1.0
-        self._axes = _ax.DEFAULT
-        self._camx = 0
-        self._camy = 0
-        self._camext = [0]
-        self._camrotation = 0.0
-        self._camturn = {}
-        self._perspective = 0.0
-        self._renderdistance = 0.0
-        self._nearclip = 0.0
-        self._fog = 0.0
-        self._fogstart = 0.0
-        self._fogcolor = None
-        self._spun = weakref.WeakSet()
         self._bgcolor = (0, 0, 0)
         self._fade = None
         self._ticks = 0
@@ -493,65 +446,7 @@ class Scene:
         self.recomp = ansi.SEQUENCE
         self._lastz = 0
         self._firstz = 0
-        self._solidaxes = ()
-
-    @property
-    def dimx(self):
-        return self._dimx
-    @dimx.setter
-    def dimx(self, value):
-        old = self._dimx
-        self._dimx = self.iround(value)
-        if self._dimx != old:
-            self._fire(self._ondimcb, 'x', old)
-
-    @property
-    def dimy(self):
-        return self._dimy
-    @dimy.setter
-    def dimy(self, value):
-        old = self._dimy
-        self._dimy = self.iround(value)
-        if self._dimy != old:
-            self._fire(self._ondimcb, 'y', old)
-
-    @property
-    def dimxoffset(self):
-        return self._dimxoffset
-    @dimxoffset.setter
-    def dimxoffset(self, value):
-        old = self._dimxoffset
-        self._dimxoffset = self.iround(value)
-        if self._dimxoffset != old:
-            self._fire(self._ondimoffsetcb, 'x', old)
-
-    @property
-    def dimyoffset(self):
-        return self._dimyoffset
-    @dimyoffset.setter
-    def dimyoffset(self, value):
-        old = self._dimyoffset
-        self._dimyoffset = self.iround(value)
-        if self._dimyoffset != old:
-            self._fire(self._ondimoffsetcb, 'y', old)
-
-    @property
-    def canvas(self):
-        return (self.termx, self.termy)
-    @canvas.setter
-    def canvas(self, value):
-        self.termx, self.termy = (max(0, self.iround(v)) for v in value)
-
-    @property
-    def view(self):
-        return _regions.Region(self._dimxoffset, -self._dimyoffset, self._dimx, self._dimy)
-    @view.setter
-    def view(self, value):
-        x, y, w, h = _regions.resolve(value, self.termx, self.termy)
-        self.dimxoffset = x
-        self.dimyoffset = -y
-        self.dimx = w
-        self.dimy = h
+        self._camera = Camera(self)
 
     @property
     def framerate(self):
@@ -578,7 +473,7 @@ class Scene:
     @bgcolor.setter
     def bgcolor(self, value):
         self._bgcolor = self._color(value)
-        self._getlast(True)
+        self._last = None
 
     @property
     def fading(self):
@@ -762,7 +657,7 @@ class Scene:
         comp = self.compositor
         if full:
             comp.invalidate()
-        x, y, w, h = region if region is not None else (0, 0, self.termx, self.termy)
+        x, y, w, h = region if region is not None else (0, 0, self.canvas.width, self.canvas.height)
         return comp.compose([self], [self], (x, y, w, h), (x + w, y + h), outer, autobg)
 
     def _tickfade(self):
@@ -784,46 +679,31 @@ class Scene:
         self.bgcolor = tuple(max(0, min(255, int(a + (b - a) * p))) for a, b in zip(f['from'], f['to']))
 
     @property
-    def camx(self):
-        return self._camx
-    @camx.setter
-    def camx(self, value):
-        if value.__class__ is _plain_decimal:
-            value = _Dec(value)
-        old = self._camx
-        self._camx = value
-        if value != old:
-            self._fire(self._oncamcb, 'x', old)
+    def camera(self):
+        return self._camera
 
     @property
-    def camy(self):
-        return self._camy
-    @camy.setter
-    def camy(self, value):
-        if value.__class__ is _plain_decimal:
-            value = _Dec(value)
-        old = self._camy
-        self._camy = value
-        if value != old:
-            self._fire(self._oncamcb, 'y', old)
+    def fog(self):
+        return self._fog
 
     @property
-    def cam(self):
-        return (self._camx, self._camy) + tuple(self._camext)
-    @cam.setter
-    def cam(self, value):
-        value = list(value)
-        names = self._axes.names
-        if not 2 <= len(value) <= len(names):
-            raise ValueError('cam takes between 2 and %d values, got %d' % (len(names), len(value)))
-        self.camx = value[0]
-        self.camy = value[1]
-        ext = self._camext
-        for i, val in enumerate(value[2:]):
-            old = ext[i]
-            ext[i] = val
-            if val != old:
-                self._fire(self._oncamcb, names[i + 2], old)
+    def physics(self):
+        return self._physics
+
+    @property
+    def canvas(self):
+        return self._canvas
+    @canvas.setter
+    def canvas(self, value):
+        self._canvas.width, self._canvas.height = value
+
+    @property
+    def view(self):
+        return self._view
+    @view.setter
+    def view(self, value):
+        view = self._view
+        view.x, view.y, view.width, view.height = _regions.resolve(value, *self._canvas)
 
     @property
     def axes(self):
@@ -835,326 +715,19 @@ class Scene:
             return
         self._axes = new
         n = new.n
-        ext = self._camext
-        if len(ext) < n - 2:
-            ext.extend([0] * (n - 2 - len(ext)))
-        else:
-            del ext[n - 2:]
-        self._solidaxes = tuple([i for i in self._solidaxes if i < n])
-        for plane in [k for k in self._camturn if max(k) >= n]:
-            del self._camturn[plane]
-        for o in self.objs:
+        self.physics._solidaxes = tuple([i for i in self.physics._solidaxes if i < n])
+        for o in [self.camera] + list(self.objs):
             for name in ('transform', 'physics'):
                 com = getattr(o, name, None)
                 if com is not None:
                     com._fit(n)
 
-    @property
-    def solidaxes(self):
-        return tuple([_ax.NAMES[i] for i in self._solidaxes])
-    @solidaxes.setter
-    def solidaxes(self, value):
-        if value is None:
-            value = ()
-        elif isinstance(value, (str, int)):
-            value = (value,)
-        found = []
-        for name in value:
-            i = _ax.NAMES.index(name) if isinstance(name, str) and name in _ax.NAMES else name
-            if isinstance(i, bool) or not isinstance(i, int) or not 2 <= i < self._axes.n:
-                raise ValueError('solid axes must be axes of the scene beyond x and y, got %r' % (name,))
-            if i not in found:
-                found.append(i)
-        self._solidaxes = tuple(sorted(found))
-
-    @property
-    def camrotation(self):
-        return self._camrotation
-    @camrotation.setter
-    def camrotation(self, value):
-        old = self._camrotation
-        self._camrotation = float(value) % 360.0
-        if self._camrotation != old:
-            self._fire(self._oncamcb, 'rotation', old)
-
-    def _turn(self, plane, value, name):
-        old = self._camturn.get(plane, 0.0)
-        value = float(value) % 360.0
-        if value:
-            self._camturn[plane] = value
-        else:
-            self._camturn.pop(plane, None)
-        if value != old:
-            self._fire(self._oncamcb, name, old)
-
-    @property
-    def camxrotation(self):
-        return self._camturn.get((1, 2), 0.0)
-    @camxrotation.setter
-    def camxrotation(self, value):
-        self._turn((1, 2), value, 'xrotation')
-
-    @property
-    def camyrotation(self):
-        return self._camturn.get((2, 0), 0.0)
-    @camyrotation.setter
-    def camyrotation(self, value):
-        self._turn((2, 0), value, 'yrotation')
-
-    @property
-    def camzrotation(self):
-        return self.camrotation
-    @camzrotation.setter
-    def camzrotation(self, value):
-        self.camrotation = value
-
-    @property
-    def camturns(self):
-        return {','.join([_ax.NAMES[i] for i in plane]): angle for plane, angle in self._camturn.items()}
-    @camturns.setter
-    def camturns(self, value):
-        want = {}
-        for key, angle in dict(value or {}).items():
-            first, second = key.split(',')
-            want[(_ax.NAMES.index(first), _ax.NAMES.index(second))] = angle
-        for plane in [k for k in self._camturn if k not in want]:
-            self.camturn(plane[0], plane[1], 0)
-        for plane, angle in want.items():
-            self.camturn(plane[0], plane[1], angle)
-
-    def camturn(self, a, b, value=None):
-        i = _ax.NAMES.index(a) if isinstance(a, str) else a
-        j = _ax.NAMES.index(b) if isinstance(b, str) else b
-        if i == j or not (0 <= i < self._axes.n and 0 <= j < self._axes.n):
-            raise ValueError('a camera rotation needs two different axes of the scene')
-        if (i, j) == (0, 1):
-            if value is None:
-                return self.camrotation
-            self.camrotation = value
-            return None
-        if value is None:
-            return self._camturn.get((i, j), 0.0)
-        self._turn((i, j), value, _ax.NAMES[i] + _ax.NAMES[j] + 'rotation')
-        return None
-
-    def _camspin(self, steps, local):
-        steps = [step for step in steps if step[2]]
-        if not steps:
-            return
-        n = self._axes.n
-        delta = _orient.build([_orient.plane(*step) for step in steps], n)
-        held = _orient.build(self._planes(), n)
-        z, found = _orient.decompose(_orient.multiply(delta, held) if local else _orient.multiply(held, delta))
-        for key in [k for k in self._camturn if k not in found]:
-            self._turn(key, 0, _orient.label(key))
-        for key, angle in found.items():
-            self._turn(key, angle, _orient.label(key))
-        self.camrotation = z
-
-    def camturnby(self, a, b, angle, local=True):
-        i = _ax.NAMES.index(a) if isinstance(a, str) else a
-        j = _ax.NAMES.index(b) if isinstance(b, str) else b
-        if i == j or not (0 <= i < self._axes.n and 0 <= j < self._axes.n):
-            raise ValueError('a camera rotation needs two different axes of the scene')
-        self._camspin([(i, j, angle)], local)
-
-    def camrotateby(self, x=0, y=0, z=0, local=True):
-        self._camspin([(0, 1, z), (1, 2, x), (2, 0, y)], local)
-
-    @property
-    def perspective(self):
-        return self._perspective
-    @perspective.setter
-    def perspective(self, value):
-        value = float(value or 0.0)
-        #if value < 0:
-        #    raise ValueError('perspective is a focal distance and cannot be negative')
-        old = self._perspective
-        self._perspective = value
-        if value != old:
-            self._fire(self._oncamcb, 'perspective', old)
-
-    def _distance(self, name, value):
-        value = float(value or 0.0)
-        if not value >= 0 or value == float('inf'):
-            raise ValueError('%s is a distance and cannot be negative or infinite' % name)
-        old = getattr(self, '_' + name)
-        setattr(self, '_' + name, value)
-        if value != old:
-            self._fire(self._oncamcb, name, old)
-
-    @property
-    def rotation_quantum(self):
-        return self._rotation_quantum
-    @rotation_quantum.setter
-    def rotation_quantum(self, value):
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value or value < 0:
-            raise ValueError('rotation_quantum must be a number of degrees, 0 or more')
-        self._rotation_quantum = float(value)
-
-    @property
-    def renderdistance(self):
-        return self._renderdistance
-    @renderdistance.setter
-    def renderdistance(self, value):
-        self._distance('renderdistance', value)
-
-    @property
-    def nearclip(self):
-        return self._nearclip
-    @nearclip.setter
-    def nearclip(self, value):
-        self._distance('nearclip', value)
-
-    @property
-    def fog(self):
-        return self._fog
-    @fog.setter
-    def fog(self, value):
-        self._distance('fog', value)
-
-    @property
-    def fogstart(self):
-        return self._fogstart
-    @fogstart.setter
-    def fogstart(self, value):
-        self._distance('fogstart', value)
-
-    @property
-    def fogcolor(self):
-        return self._fogcolor
-    @fogcolor.setter
-    def fogcolor(self, value):
-        value = None if value is None else tuple(value)
-        if value is not None and (len(value) != 3 or not all(isinstance(v, (int, float)) and 0 <= v <= 255 for v in value)):
-            raise ValueError('fogcolor is None or three numbers between 0 and 255')
-        old = self._fogcolor
-        self._fogcolor = value
-        if value != old:
-            self._fire(self._oncamcb, 'fogcolor', old)
-
     def projected(self):
-        if self._perspective or self._camturn or self._renderdistance or self._fog:
+        camera = self.camera
+        if camera.lens._perspective or camera.lens._far or camera.transform._turns or self.fog._distance:
             return True
         spun = self._spun
         return bool(spun) and any([t._turns for t in spun])
-
-    def _planes(self):
-        found = [(0, 1, math.cos(math.radians(self._camrotation)), math.sin(math.radians(self._camrotation)))] if self._camrotation else []
-        for (i, j), angle in sorted(self._camturn.items()):
-            rad = math.radians(angle)
-            found.append((i, j, math.cos(rad), math.sin(rad)))
-        return found
-
-    def focus(self, target):
-        t = getattr(target, 'transform', target)
-        if getattr(t, '_sprite', None) is not None:
-            return t.center()
-        pivot = getattr(t, 'pivot', None)
-        if pivot is None:
-            return target[0], target[1]
-        return pivot()
-
-    def _depthfocus(self, target):
-        found = getattr(getattr(target, 'transform', target), 'centre', None)
-        if found is not None:
-            return found()[2:]
-        return tuple(target[2:]) if isinstance(target, (tuple, list)) else ()
-
-    def follow(self, target=None, y=None, smooth=1, offset=(0, 0), depth=None):
-        deep = ()
-        if target is None or isinstance(target, (int, float)):
-            px, py = target, y
-        else:
-            px, py = self.focus(target)
-            if self.projected() if depth is None else depth:
-                deep = self._depthfocus(target)
-        dx = dy = 0
-        if px is not None:
-            goal = px + offset[0] - self._dimx / 2
-            dx = goal - self._camx
-            dx = dx / smooth if smooth > 1 and abs(dx) > 0.01 else dx
-        if py is not None:
-            goal = py + offset[1] + self._dimy / 2
-            dy = goal - self._camy
-            dy = dy / smooth if smooth > 1 and abs(dy) > 0.01 else dy
-        if dx:
-            self.camx = self._camx + dx
-        if dy:
-            self.camy = self._camy + dy
-        if deep:
-            ext = self._camext
-            goal = list(ext)
-            for k in range(min(len(deep), len(ext))):
-                step = deep[k] + (offset[k + 2] if len(offset) > k + 2 else 0) - ext[k]
-                goal[k] = ext[k] + (step / smooth if smooth > 1 and abs(step) > 0.01 else step)
-            self.cam = (self._camx, self._camy) + tuple(goal)
-        return dx, dy
-
-    def _fire(self, callbacks, att='', old=None):
-        internal = self._firing
-        self._firing = True
-        try:
-            for cb, params in list(callbacks.items()):
-                if params > 2:
-                    cb(att, old, internal)
-                elif params > 1:
-                    cb(att, old)
-                elif params > 0:
-                    cb(att)
-                else:
-                    cb()
-        finally:
-            self._firing = internal
-
-    def _register_once(self, cb, store, once):
-        match_att = once if isinstance(once, str) else None
-        l = _argslen(cb)
-        fired = [False]
-        orig = cb
-        def wrapped(att=None, old=None, internal=False):
-            if fired[0]: return
-            if match_att is not None and att != match_att: return
-            fired[0] = True
-            if wrapped in store:
-                del store[wrapped]
-            if l > 2: orig(att, old, internal)
-            elif l > 1: orig(att, old)
-            elif l > 0: orig(att)
-            else: orig()
-        wrapped.__wrapped__ = orig
-        store[wrapped] = 3
-        return wrapped
-
-    def _register(self, callback, store, once):
-        if once:
-            self._register_once(callback, store, once)
-        else:
-            store[callback] = _argslen(callback)
-        return callback
-
-    @staticmethod
-    def _unregister(store, callback):
-        return {cb: pars for cb, pars in store.items()
-                if cb is not callback and getattr(cb, '__wrapped__', None) is not callback}
-
-    def oncam(self, callback, once=False):
-        return self._register(callback, self._oncamcb, once)
-
-    def offcam(self, callback):
-        self._oncamcb = self._unregister(self._oncamcb, callback)
-
-    def ondim(self, callback, once=False):
-        return self._register(callback, self._ondimcb, once)
-
-    def offdim(self, callback):
-        self._ondimcb = self._unregister(self._ondimcb, callback)
-
-    def ondimoffset(self, callback, once=False):
-        return self._register(callback, self._ondimoffsetcb, once)
-
-    def offdimoffset(self, callback):
-        self._ondimoffsetcb = self._unregister(self._ondimoffsetcb, callback)
 
     def iround(self, x):
         return int((x + 0.5) // 1)
@@ -1167,16 +740,15 @@ class Scene:
             func()
         self.pending = []
 
-    def _getlast(self, none=False):
-        for k,v in vars(self).items():
-            if k.startswith('term') or k.startswith('_dim'):
-                self._last[k] = v if not none else None
+    def _size(self):
+        canvas, view = self.canvas, self.view
+        return (canvas._width, canvas._height, view._x, view._y, view._width, view._height)
 
-    def checkres(self, reg=True):
-        changed = False
-        for k,v in self._last.items():
-            val = getattr(self, k)
-            if val != v:
-                changed = True
-                if reg: self._last[k] = val
+    def _resized(self):
+        size = self._size()
+        changed = size != self._last
+        self._last = size
         return changed
+
+
+from .camera import Camera

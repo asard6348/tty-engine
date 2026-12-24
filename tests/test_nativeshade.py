@@ -40,8 +40,8 @@ def settings(rng):
 def random_scene(seed):
     rng = random.Random(seed)
     sc = scene_mod.Scene()
-    sc.termx, sc.termy, sc.dimx, sc.dimy = 100, 40, 100, 40
-    sc.camx, sc.camy, sc.gravity = -50, 20, (0, 0)
+    sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height = 100, 40, 100, 40
+    sc.camera.transform.x, sc.camera.transform.y, sc.physics.gravity = -50, 20, (0, 0)
     sc.ambient = rng.choice([0, 0.15, 0.3, 0.7, 1])
     if rng.random() < 0.3:
         sc.fgcolor = rng.choice([(200, 10, 10), (128, 128, 128)])
@@ -124,8 +124,8 @@ class ShadeParityTests(unittest.TestCase):
         for seed in range(300):
             rng = random.Random(seed)
             sc = scene_mod.Scene()
-            sc.termx, sc.termy, sc.dimx, sc.dimy = 100, 40, 100, 40
-            sc.camx, sc.camy, sc.gravity, sc.ambient = -50, 20, (0, 0), rng.choice([0, 0.3, 0.8])
+            sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height = 100, 40, 100, 40
+            sc.camera.transform.x, sc.camera.transform.y, sc.physics.gravity, sc.ambient = -50, 20, (0, 0), rng.choice([0, 0.3, 0.8])
             if rng.random() < 0.4:
                 sc.bgcolor = rng.choice([(16, 32, 48), (255, 255, 255)])
             targets = []
@@ -181,8 +181,8 @@ class ShadeParityTests(unittest.TestCase):
         for seed in range(60):
             rng = random.Random(seed)
             sc = scene_mod.Scene()
-            sc.termx, sc.termy, sc.dimx, sc.dimy = 100, 40, 100, 40
-            sc.camx, sc.camy, sc.gravity, sc.ambient = -50, 20, (0, 0), 0.1
+            sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height = 100, 40, 100, 40
+            sc.camera.transform.x, sc.camera.transform.y, sc.physics.gravity, sc.ambient = -50, 20, (0, 0), 0.1
             for _ in range(14):
                 o = sc.obj().create(rng.choice(["####", "##", "##\n##"]), rng.randint(-4, 4), rng.randint(-3, 3), dynamic=False, solid=True)
                 o.transform.alpha = rng.choice([0.2, 0.4, 0.6])

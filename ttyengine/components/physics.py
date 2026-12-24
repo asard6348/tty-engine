@@ -70,7 +70,7 @@ class physics(_change_callback, _lerpable, _keyed):
             sc._nat_ids.pop(id(self.obj), None)
             sc._nat_idv += 1
             sc._nat_dirty.discard(self)
-        self.scene.solids = [s for s in self.scene.solids if s is not self.obj]
+        self.scene.physics.solids = [s for s in self.scene.physics.solids if s is not self.obj]
         discarded = self.obj
         for other in self.scene.objs:
             if other is discarded or not hasattr(other, 'physics'):
@@ -182,10 +182,10 @@ class physics(_change_callback, _lerpable, _keyed):
         self._solid = value
         self._nat_note()
         if value:
-            if not any(o is self.obj for o in self.scene.solids):
-                self.scene.solids.append(self.obj)
+            if not any(o is self.obj for o in self.scene.physics.solids):
+                self.scene.physics.solids.append(self.obj)
         else:
-            self.scene.solids = [o for o in self.scene.solids if o is not self.obj]
+            self.scene.physics.solids = [o for o in self.scene.physics.solids if o is not self.obj]
 
     @staticmethod
     def solid_batch(pairs):
@@ -197,7 +197,7 @@ class physics(_change_callback, _lerpable, _keyed):
             for body, value in pairs:
                 body.solid = value
             return
-        solids = scene.solids
+        solids = scene.physics.solids
         listed = {id(o) for o in solids}
         removed = set()
         appended = []
@@ -217,8 +217,8 @@ class physics(_change_callback, _lerpable, _keyed):
                     removed.add(key)
                     appended = [o for o in appended if id(o) != key]
         if rebuilt:
-            scene.solids = [o for o in solids if id(o) not in removed]
-            scene.solids.extend(appended)
+            scene.physics.solids = [o for o in solids if id(o) not in removed]
+            scene.physics.solids.extend(appended)
         else:
             solids.extend(appended)
 
@@ -283,7 +283,7 @@ class physics(_change_callback, _lerpable, _keyed):
 
     @property
     def gravity(self):
-        return self.scene.gravity if self._gravity is None else self._gravity
+        return self.scene.physics.gravity if self._gravity is None else self._gravity
     @gravity.setter
     def gravity(self, value):
         old = self._gravity
@@ -331,14 +331,14 @@ class physics(_change_callback, _lerpable, _keyed):
             key = names[i + 2]
             setattr(self, key + 'vel', v)
             if v:
-                if i + 2 in self.scene._solidaxes:
+                if i + 2 in self.scene.physics._solidaxes:
                     self._advance(i + 2, v)
                 else:
                     t[key] += v / mass
 
     @property
     def drag(self):
-        return self.scene.drag if self._drag is None else self._drag
+        return self.scene.physics.drag if self._drag is None else self._drag
     @drag.setter
     def drag(self, value):
         old = self._drag
@@ -356,7 +356,7 @@ class physics(_change_callback, _lerpable, _keyed):
 
     @property
     def precision(self):
-        return self.scene.precision if self._precision is None else self._precision
+        return self.scene.physics.precision if self._precision is None else self._precision
     @precision.setter
     def precision(self, value):
         if value is not None and value <= 0:
@@ -758,7 +758,7 @@ class physics(_change_callback, _lerpable, _keyed):
     def _slabs(self, dx=0, dy=0, mine=None):
         t = self.t
         p = t._p
-        solid = self.scene._solidaxes
+        solid = self.scene.physics._solidaxes
         base = tuple([p[i] for i in solid])
         held = t._sprite
         if t._turns and not self.hitbox:
@@ -855,7 +855,7 @@ class physics(_change_callback, _lerpable, _keyed):
         return mine, theirs
 
     def _escape(self, other):
-        solid = self.scene._solidaxes
+        solid = self.scene.physics._solidaxes
         found = None
         for pa, pb, ca, cb in self._pairs(other):
             if pa.isdisjoint(pb):
@@ -909,7 +909,7 @@ class physics(_change_callback, _lerpable, _keyed):
             return
         e = max(self.bounciness, other.bounciness)
         limits = [v for v in (self.bouncethreshold, other.bouncethreshold) if v is not None]
-        if vn < (min(limits) if limits else self.scene.bouncethreshold):
+        if vn < (min(limits) if limits else self.scene.physics.bouncethreshold):
             e = 0.0
         j = (1 + e) * vn / (1.0 / ma + invb)
         name = _ax.NAMES[i] + 'vel'
@@ -929,7 +929,7 @@ class physics(_change_callback, _lerpable, _keyed):
                 return {}
             b1 = self.bounds(pixels1)
 
-        if objs is self.scene.solids:
+        if objs is self.scene.physics.solids:
             objs = self.scene._broad.near(b1[0], b1[1], b1[2], b1[3], self.obj)
         elif not isinstance(objs, list):
             objs = [objs]
@@ -944,7 +944,7 @@ class physics(_change_callback, _lerpable, _keyed):
                 continue
             if pixels1 is None:
                 pixels1 = self.getpixels(x, y)
-            if self.scene._solidaxes:
+            if self.scene.physics._solidaxes:
                 t = self.t
                 intersection = self._meet(p2, pixels1, round(t.x if x is None else x) - round(t.x), round(t.y if y is None else y) - round(t.y))
             else:
@@ -969,7 +969,7 @@ class physics(_change_callback, _lerpable, _keyed):
                 continue
             if pixels is None:
                 pixels = self.getpixels()
-            if self.scene._solidaxes:
+            if self.scene.physics._solidaxes:
                 inter = self._meet(p2, pixels, getattr(pixels, 'dx', 0), getattr(pixels, 'dy', 0))
             else:
                 inter = pixels & p2.getpixels()
@@ -1104,7 +1104,7 @@ class physics(_change_callback, _lerpable, _keyed):
                 continue
             if shifted is None:
                 shifted = self._shifted(dx, dy)
-            inter = self._meet(p2, shifted, dx, dy) if self.scene._solidaxes else shifted & p2.getpixels()
+            inter = self._meet(p2, shifted, dx, dy) if self.scene.physics._solidaxes else shifted & p2.getpixels()
             if inter and not self._ghosted(obj2, inter):
                 hits.append(obj2)
         return hits
@@ -1169,7 +1169,7 @@ class physics(_change_callback, _lerpable, _keyed):
 
         e = max(self.bounciness, e_other) if restitution is None else restitution
         limits = [t for t in (self.bouncethreshold, other.bouncethreshold) if t is not None]
-        if -vn < (min(limits) if limits else self.scene.bouncethreshold):
+        if -vn < (min(limits) if limits else self.scene.physics.bouncethreshold):
             e = 0.0
 
         inva = 1.0 / self.mass
@@ -1327,11 +1327,11 @@ class physics(_change_callback, _lerpable, _keyed):
             seen.add(key)
             obj2 = max(found, key=lambda o: len(found[o]))
             p2 = obj2.physics
-            best = self._mtv(self._visible(p2)[1] if self.scene._solidaxes else p2.getpixels())
+            best = self._mtv(self._visible(p2)[1] if self.scene.physics._solidaxes else p2.getpixels())
             if best is None:
                 break
             _, dx, dy, k = best
-            if self.scene._solidaxes:
+            if self.scene.physics._solidaxes:
                 push = self._escape(p2)
                 if push is not None and push[0] < k:
                     depth, axis, sign = push
@@ -1404,7 +1404,7 @@ class physics(_change_callback, _lerpable, _keyed):
                     dx, dy = (s, 0) if ia == 0 else (0, s)
                     for obj2 in (self._blocked(dx, dy, pool=pool) if pool is None or pool else ()):
                         p2 = obj2.physics
-                        if self.scene._solidaxes:
+                        if self.scene.physics._solidaxes:
                             mine, theirs = self._visible(p2)
                         else:
                             theirs = p2.getpixels()
@@ -1542,7 +1542,7 @@ class physics(_change_callback, _lerpable, _keyed):
 
     def _nat_try(self):
         sc = self.scene
-        if not sc.__dict__.get('_nat_live') or sc._solidaxes:
+        if not sc.__dict__.get('_nat_live') or sc.physics._solidaxes:
             return 0
         w = sc._nat_world
         if self._nslot is None:
@@ -1563,7 +1563,7 @@ class physics(_change_callback, _lerpable, _keyed):
 
     def _nat_finish(self):
         sc = self.scene
-        if not sc.__dict__.get('_nat_live') or sc._solidaxes:
+        if not sc.__dict__.get('_nat_live') or sc.physics._solidaxes:
             return False
         w = sc._nat_world
         if self._nslot is not None and self._nok is False and not sc._nat_stale and not sc._nat_grow and not self._nat_capable():
@@ -1638,7 +1638,7 @@ class physics(_change_callback, _lerpable, _keyed):
         return 1 if getattr(obj2, 'physics', None) is not obj2p else 2
 
     def _rotate(self, degrees):
-        quantum = self.scene._rotation_quantum
+        quantum = self.scene.physics._rotationstep
         if quantum:
             total = self._racc + degrees
             steps = int(total / quantum)
@@ -1680,7 +1680,7 @@ class physics(_change_callback, _lerpable, _keyed):
             for obj2, intersection in hit.items():
                 if getattr(obj2, 'physics', None) is None:
                     continue
-                mtv = self._mtv(self._visible(obj2.physics)[1] if self.scene._solidaxes else obj2.physics.getpixels())
+                mtv = self._mtv(self._visible(obj2.physics)[1] if self.scene.physics._solidaxes else obj2.physics.getpixels())
                 if mtv is None:
                     continue
                 contacts.append((obj2.physics, self._contact_point(intersection, mtv[1], mtv[2]), mtv[1], mtv[2]))
@@ -1697,7 +1697,7 @@ class physics(_change_callback, _lerpable, _keyed):
                 break
             self.t.rotation = before + da
         if not check:
-            for obj2, intersection in list(self.collides(self.scene.solids, full=True).items()):
+            for obj2, intersection in list(self.collides(self.scene.physics.solids, full=True).items()):
                 if self._notify(obj2, intersection, True) == 0:
                     return True
         return False
@@ -1847,7 +1847,7 @@ def _nat_regrow(sc, w):
     for p in fresh:
         p._nsync(w)
     order = []
-    for o in sc.solids:
+    for o in sc.physics.solids:
         p = getattr(o, 'physics', None)
         if p is not None and p._nslot is not None:
             order.append(p._nslot)
@@ -1867,7 +1867,7 @@ def _nat_refresh(sc, w):
         if p is not None:
             bodies.append(p)
     sc._nat_bodies = bodies
-    w.set_scene(sc.bouncethreshold)
+    w.set_scene(sc.physics.bouncethreshold)
     for p in bodies:
         if p._nslot is None:
             p._nslot = w.alloc()
@@ -1878,7 +1878,7 @@ def _nat_refresh(sc, w):
     for p in bodies:
         p._nsync(w)
     order = []
-    for o in sc.solids:
+    for o in sc.physics.solids:
         p = getattr(o, 'physics', None)
         if p is not None and p._nslot is not None:
             order.append(p._nslot)
@@ -1893,7 +1893,7 @@ _PINNED = tuple((name, physics.__dict__[name]) for name in ('physics', '_nat_try
 
 def _nat_run(sc, objs, start):
     w = sc.__dict__.get('_nat_world')
-    if w is None or not sc.__dict__.get('_nat_live') or sc._solidaxes:
+    if w is None or not sc.__dict__.get('_nat_live') or sc.physics._solidaxes:
         return None
     table = physics.__dict__
     for name, func in _PINNED:
@@ -1911,8 +1911,8 @@ def _nat_run(sc, objs, start):
 
 
 def _nat_check(sc):
-    params = (sc.gravity, sc.drag, sc.precision, sc.bouncethreshold)
-    stamp = (params, sc._roster()[0], len(sc.solids), id(sc.solids))
+    params = (sc.physics.gravity, sc.physics.drag, sc.physics.precision, sc.physics.bouncethreshold)
+    stamp = (params, sc._roster()[0], len(sc.physics.solids), id(sc.physics.solids))
     old = sc.__dict__.get('_nat_stamp')
     if stamp != old:
         sc._nat_stamp = stamp

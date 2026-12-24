@@ -1289,7 +1289,7 @@ class inp():
             etype, cb, once, nargs = handle
             if etype in (event, 'any'):
                 if once:
-                    # skip if already removed (e.g. by stopmouse from another callback)
+                    # skip if already removed (e.g. by off() from another callback)
                     if not any(h is handle for h in self._mouse_cbs):
                         continue
                     self._mouse_cbs = [h for h in self._mouse_cbs if h is not handle]
@@ -1457,14 +1457,6 @@ class inp():
         self._key_cbs.append(handle)
         return handle
 
-    def stopkey(self, handle):
-        before = len(self._key_cbs)
-        self._key_cbs = [h for h in self._key_cbs if h is not handle]
-        return len(self._key_cbs) != before
-
-    def offkey(self, handle):
-        return self.stopkey(handle)
-
     @staticmethod
     def _clear_key(table, key, caps):
         keys = {key.lower(), key.upper()} if caps else {key}
@@ -1479,16 +1471,26 @@ class inp():
     def offrelease(self, key, caps=False):
         return self._clear_key(self._release_cbs, key, caps)
 
-    def stop(self, handle):
+    def off(self, handle):
+        if isinstance(handle, (list, tuple)) and handle and isinstance(handle[0], tuple):
+            return any([self.off(h) for h in handle])
+        for table in ('_key_cbs', '_mouse_cbs'):
+            held = getattr(self, table)
+            if any(h is handle for h in held):
+                setattr(self, table, [h for h in held if h is not handle])
+                return True
+        return self._offbinding(handle)
+
+    def _offbinding(self, handle):
         if handle and isinstance(handle[0], tuple):
             for h in handle:
-                self.stop(h)
+                self._offbinding(h)
             return
         key, cb, kind = handle
         target = self._press_cbs if kind == 'press' else self._release_cbs
         target[key] = [entry for entry in target[key] if entry[0] is not cb]
 
-    def stop_all(self):
+    def offall(self):
         self._press_cbs.clear()
         self._release_cbs.clear()
         self._key_cbs.clear()
@@ -1517,16 +1519,6 @@ class inp():
         handle = (event, callback, once, _positional_count(callback))
         self._mouse_cbs.append(handle)
         return handle
-
-    def stopmouse(self, handle):
-        if isinstance(handle, (list, tuple)) and handle and isinstance(handle[0], tuple):
-            return any([self.stopmouse(h) for h in handle])
-        before = len(self._mouse_cbs)
-        self._mouse_cbs = [h for h in self._mouse_cbs if h is not handle]
-        return len(self._mouse_cbs) != before
-
-    def offmouse(self, handle):
-        return self.stopmouse(handle)
 
     #FOCUS API
     def pausefocus(self):

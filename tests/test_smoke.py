@@ -40,25 +40,25 @@ class TransformTests(unittest.TestCase):
 class SessionSizeTests(unittest.TestCase):
     def test_world_has_terminal_size_on_creation(self):
         sc = make_session().World().scene
-        self.assertEqual((sc.termx, sc.termy, sc.dimx, sc.dimy), (100, 40, 100, 40))
+        self.assertEqual((sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height), (100, 40, 100, 40))
 
     def test_handle_start_sees_real_size(self):
         seen = []
 
         class Handle:
             def start(self, scene):
-                seen.append((scene.termx, scene.termy, scene.dimx, scene.dimy))
+                seen.append((scene.canvas.width, scene.canvas.height, scene.view.width, scene.view.height))
 
         make_session().World().launch(Handle)
         self.assertEqual(seen, [(100, 40, 100, 40)])
 
     def test_region_width_is_respected(self):
-        sc = make_session(termwidth=50).World().scene
-        self.assertEqual((sc.termx, sc.dimx), (50, 50))
+        sc = make_session(region={"width": 50}).World().scene
+        self.assertEqual((sc.canvas.width, sc.view.width), (50, 50))
 
     def test_autodim_off_keeps_default_dim(self):
         sc = make_session().World(autodim=False).scene
-        self.assertEqual((sc.termx, sc.dimx), (100, 120))
+        self.assertEqual((sc.canvas.width, sc.view.width), (100, 120))
 
     def test_stop_clears_running(self):
         session = make_session()
@@ -68,22 +68,20 @@ class SessionSizeTests(unittest.TestCase):
 
 
 class SceneCallbackTests(unittest.TestCase):
-    def test_ondim_fires_only_on_change(self):
+    def test_view_callbacks_fire_only_on_change(self):
         sc = make_session().World().scene
         calls = []
-        sc.ondim(lambda att, old: calls.append((att, old)))
-        sc.dimx = sc.dimx
+        sc.view.onchange(lambda att, old: calls.append((att, old)))
+        sc.view.width = sc.view.width
         self.assertEqual(calls, [])
-        sc.dimx = sc.dimx + 3
-        self.assertEqual(calls, [("x", 100)])
+        sc.view.width = sc.view.width + 3
+        self.assertEqual(calls, [("width", 100)])
 
-    def test_oncam_fires_only_on_change(self):
+    def test_camera_callbacks_report_the_name(self):
         sc = make_session().World().scene
         calls = []
-        sc.oncam(lambda att, old: calls.append(att))
-        sc.camx = 0
-        self.assertEqual(calls, [])
-        sc.camx = 5
+        sc.camera.transform.onchange(lambda att, old: calls.append(att))
+        sc.camera.transform.x = 5
         self.assertEqual(calls, ["x"])
 
 
@@ -118,16 +116,7 @@ class RegionSettingTests(unittest.TestCase):
         session = make_session(region=region.bottom(2))
         self.assertEqual(session.resolved_region, (0, 38, 100, 2))
         sc = session.World().scene
-        self.assertEqual((sc.termx, sc.termy, sc.dimx, sc.dimy), (100, 2, 100, 2))
-
-    def test_legacy_names_read_and_write_the_region(self):
-        session = make_session(termxoffset=5, termyoffset=2, termwidth=30, termheight=4)
-        self.assertEqual(session.region, (5, 2, 30, 4))
-        self.assertEqual(session.resolved_region, (5, 2, 30, 4))
-        session.termwidth = "50%"
-        self.assertEqual(session.resolved_region, (5, 2, 50, 4))
-        session.region = region.line(-1)
-        self.assertEqual((session.termxoffset, session.termyoffset, session.termwidth, session.termheight), (0, -1, None, 1))
+        self.assertEqual((sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height), (100, 2, 100, 2))
 
     def test_region_can_be_changed_with_dicts_and_none(self):
         session = make_session()
@@ -150,28 +139,28 @@ class WorldRegionTests(unittest.TestCase):
         session = make_session()
         bar = session.World(region=region.top(1)).scene
         side = session.World(region=region.right(10)).scene
-        self.assertEqual((bar.canvas, bar.view), ((100, 40), (0, 0, 100, 1)))
-        self.assertEqual((side.canvas, side.view), ((100, 40), (90, 0, 10, 40)))
+        self.assertEqual((tuple(bar.canvas), tuple(bar.view)), ((100, 40), (0, 0, 100, 1)))
+        self.assertEqual((tuple(side.canvas), tuple(side.view)), ((100, 40), (90, 0, 10, 40)))
 
     def test_world_region_resolves_inside_the_session_region(self):
         session = make_session(region=region.bottom(10))
         sc = session.World(region={"left": 2, "right": 2}).scene
-        self.assertEqual((sc.canvas, sc.view), ((100, 10), (2, 0, 96, 10)))
+        self.assertEqual((tuple(sc.canvas), tuple(sc.view)), ((100, 10), (2, 0, 96, 10)))
 
     def test_world_region_follows_changes(self):
         session = make_session()
         world = session.World(region=region.top(1))
         world.region = region.box(10, 10, "50%", 3)
         session._fit(world.scene, world)
-        self.assertEqual(world.scene.view, (10, 10, 50, 3))
+        self.assertEqual(tuple(world.scene.view), (10, 10, 50, 3))
         world.region = None
         session._fit(world.scene, world)
-        self.assertEqual(world.scene.view, (0, 0, 100, 40))
+        self.assertEqual(tuple(world.scene.view), (0, 0, 100, 40))
 
     def test_autodim_off_leaves_the_view_alone(self):
         session = make_session()
         sc = session.World(region=region.top(1), autodim=False).scene
-        self.assertEqual(sc.view, (0, 0, 120, 30))
+        self.assertEqual(tuple(sc.view), (0, 0, 120, 30))
 
     def test_footprint_covers_every_world_view(self):
         session = make_session()

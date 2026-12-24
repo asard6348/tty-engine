@@ -29,9 +29,9 @@ JPEGS = {
 
 def make_scene(gravity=(0, 0)):
     sc = scene_mod.Scene()
-    sc.termx, sc.termy, sc.dimx, sc.dimy = 120, 40, 120, 40
-    sc.camx, sc.camy = -60, 20
-    sc.gravity = gravity
+    sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height = 120, 40, 120, 40
+    sc.camera.transform.x, sc.camera.transform.y = -60, 20
+    sc.physics.gravity = gravity
     return sc
 
 
@@ -50,7 +50,7 @@ class BroadphaseTests(unittest.TestCase):
         sc.obj().create(wall, -45, 10, dynamic=False, solid=True)
         broad = sc._broad
         for step in range(5):
-            for obj in rng.sample(list(sc.solids), 20):
+            for obj in rng.sample(list(sc.physics.solids), 20):
                 obj.transform.x += rng.randint(-9, 9)
                 obj.transform.y += rng.randint(-5, 5)
             for _ in range(25):
@@ -59,7 +59,7 @@ class BroadphaseTests(unittest.TestCase):
                 x1 = x0 + rng.randint(0, 25)
                 y1 = y0 + rng.randint(0, 12)
                 expected = []
-                for obj in sc.solids:
+                for obj in sc.physics.solids:
                     box = obj.physics.bounds()
                     if box is not None and not (box[1] < x0 or box[0] > x1 or box[3] < y0 or box[2] > y1):
                         expected.append(obj)
@@ -71,7 +71,7 @@ class BroadphaseTests(unittest.TestCase):
         self.assertEqual(sc._broad.near(-1, 1, -1, 1), [a])
         b = sc.obj().create("#", 1, 0, dynamic=False, solid=True)
         self.assertEqual(sc._broad.near(-1, 2, -1, 1), [a, b])
-        sc.solids.remove(a)
+        sc.physics.solids.remove(a)
         self.assertEqual(sc._broad.near(-1, 2, -1, 1), [b])
 
 

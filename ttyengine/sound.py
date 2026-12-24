@@ -30,8 +30,8 @@ def _locate(spec):
         except Exception:
             pass
         return float(x), float(y)
-    if hasattr(spec, 'camx') and hasattr(spec, 'dimx'):
-        return spec.camx + spec.dimx / 2.0, spec.camy - spec.dimy / 2.0
+    if hasattr(spec, 'camera') and hasattr(spec, 'view'):
+        return spec.camera.transform.x + spec.view.width / 2.0, spec.camera.transform.y - spec.view.height / 2.0
     if hasattr(spec, 'x') and hasattr(spec, 'y'):
         return float(spec.x), float(spec.y)
     raise TypeError(f'cannot derive a position from {spec!r}')

@@ -110,70 +110,70 @@ class CentreTests(unittest.TestCase):
         sc = make_scene()
         sc.axes = 4
         o = sc.obj().create('abcd\nefgh', 10, 20, w=5)
-        centre = o.transform.centre()
+        centre = o.transform.volume.center()
         self.assertEqual(centre[0], 12.0)
         self.assertEqual(centre[1], 19.0)
-        self.assertEqual(o.transform.centre(local=True)[0], 2.0)
+        self.assertEqual(o.transform.volume.center(local=True)[0], 2.0)
 
     def test_follow_centres_the_camera_on_a_sprite(self):
         sc = make_scene()
         sc.axes = 4
         sp = Styler.sprite(['abcd', 'efgh'], axes='w', step=2)
         o = sc.obj().create(None, 10, 20, w=5, sprite=sp)
-        sc.follow(o, depth=True)
-        c = o.transform.centre()
-        self.assertEqual((sc.camx, sc.camy), (c[0] - sc.dimx / 2, c[1] + sc.dimy / 2))
-        self.assertEqual(sc.cam[3], c[3])
+        sc.camera.follow(o, depth=True)
+        c = o.transform.volume.center()
+        self.assertEqual((sc.camera.transform.x, sc.camera.transform.y), (c[0] - sc.view.width / 2, c[1] + sc.view.height / 2))
+        self.assertEqual(sc.camera.transform.pos[3], c[3])
 
 
 class FogTests(unittest.TestCase):
     def test_defaults(self):
         sc = make_scene()
-        self.assertEqual((sc.renderdistance, sc.fog, sc.fogstart, sc.nearclip), (0, 0, 0, 0))
+        self.assertEqual((sc.camera.lens.far, sc.fog.distance, sc.fog.start, sc.camera.lens.near), (0, 0, 0, 0))
 
     def test_validation(self):
         sc = make_scene()
-        for name in ('renderdistance', 'fog', 'fogstart', 'nearclip'):
+        for group, name in ((sc.camera.lens, 'far'), (sc.camera.lens, 'near'), (sc.fog, 'distance'), (sc.fog, 'start')):
             with self.assertRaises((ValueError, TypeError)):
-                setattr(sc, name, -1)
+                setattr(group, name, -1)
         with self.assertRaises((ValueError, TypeError)):
-            sc.fogcolor = 'red'
+            sc.fog.color = 'red'
 
     def test_renderdistance_culls_far_objects(self):
         sc = make_scene()
         sc.obj().create('a', 0, 0)
         sc.obj().create('b', 20, 0)
         self.assertEqual(sorted(shown(sc).values()), ['a', 'b'])
-        sc.perspective = 1000
-        sc.renderdistance = 5
+        sc.camera.lens.perspective = 1000
+        sc.camera.lens.far = 5
         self.assertEqual(sorted(shown(sc).values()), ['a'])
 
     def test_nearclip_drops_cells_close_to_the_eye(self):
         sc = make_scene()
         sc.obj().create('A', 0, 0, z=7)
         sc.obj().create('B', 5, 0, z=0)
-        sc.perspective = 10
+        sc.camera.lens.perspective = 10
         self.assertEqual(sorted(set(shown(sc).values())), ['A', 'B'])
-        sc.nearclip = 2
+        sc.camera.lens.near = 2
         self.assertEqual(sorted(set(shown(sc).values())), ['A', 'B'])
-        sc.nearclip = 5
+        sc.camera.lens.near = 5
         self.assertEqual(sorted(set(shown(sc).values())), ['B'])
 
     def test_nearclip_changes_the_picture_without_other_changes(self):
         sc = make_scene()
         sc.obj().create('A', 0, 0, z=7)
-        sc.perspective = 10
+        sc.camera.lens.perspective = 10
         before = shown(sc)
-        sc.nearclip = 5
+        sc.camera.lens.near = 5
         self.assertEqual(shown(sc), {})
-        sc.nearclip = 0
+        sc.camera.lens.near = 0
         self.assertEqual(shown(sc), before)
 
     def test_nearclip_does_nothing_without_perspective(self):
         sc = make_scene()
         sc.obj().create('A', 0, 0, z=7)
         before = shown(sc)
-        sc.nearclip = 50
+        sc.camera.lens.near = 50
         self.assertEqual(shown(sc), before)
 
     def test_fader(self):
@@ -189,9 +189,9 @@ class FogTests(unittest.TestCase):
 
     def test_fog_darkens_with_distance(self):
         sc = make_scene()
-        sc.perspective = 1000
+        sc.camera.lens.perspective = 1000
         sc.bgcolor = (0, 0, 0)
-        sc.fogstart, sc.fog = 2, 20
+        sc.fog.start, sc.fog.distance = 2, 20
         sc.obj().create('a', 0, 0, fgcolor=(200, 200, 200))
         sc.obj().create('b', 18, 0, fgcolor=(200, 200, 200))
         sc.tick(True)
@@ -204,7 +204,7 @@ class FogTests(unittest.TestCase):
     def test_fog_in_projected_signature(self):
         sc = make_scene()
         self.assertFalse(sc.projected())
-        sc.fog = 5
+        sc.fog.distance = 5
         self.assertTrue(sc.projected())
 
 

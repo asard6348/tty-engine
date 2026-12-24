@@ -409,12 +409,12 @@ class Compositor:
         return fgrecomp.sub(shift, rest)
 
     @staticmethod
-    def view(sc, width, height):
+    def clip(canvas, box, width, height):
         return (
-            max(0, sc.dimxoffset),
-            max(0, -sc.dimyoffset),
-            min(width, sc.termx, sc.dimxoffset + sc.dimx),
-            min(height, sc.termy, -sc.dimyoffset + sc.dimy),
+            max(0, box[0]),
+            max(0, box[1]),
+            min(width, canvas[0], box[0] + box[2]),
+            min(height, canvas[1], box[1] + box[3]),
         )
 
     def tint(self, base, red, green, blue, level):
@@ -562,10 +562,10 @@ class Compositor:
             same = False
             if live:
                 ir = sc.iround
-                camx = ir(sc.camx)
-                camy = ir(sc.camy)
-                xoff = sc.dimxoffset
-                yoff = sc.dimyoffset
+                camx = ir(sc.camera.transform.x)
+                camy = ir(sc.camera.transform.y)
+                xoff = sc.view.x
+                yoff = (-sc.view.y)
                 bgcolor = sc.bgcolor
                 lights = sc.lights
                 env = (camx, camy, xoff, yoff, bgcolor, sc.fgcolor, sc.ambient,
@@ -576,7 +576,7 @@ class Compositor:
                 if not same:
                     layered.pop(sc, None)
                     if before is not None and before[4] != bgcolor:
-                        rects.append(self.view(sc, width, height))
+                        rects.append(self.clip(sc.canvas, sc.view.region, width, height))
             roster = sc._roster()
             tfs = roster[5]
             seen.update(tfs)
@@ -585,7 +585,7 @@ class Compositor:
                 self._unmirror(sc)
             if live:
                 if proj:
-                    sig = self.signature(sc, tfs, env, self.view(sc, width, height))
+                    sig = self.signature(sc, tfs, env, self.clip(sc.canvas, sc.view.region, width, height))
                     held = self.projected.get(sc)
                     if held is None:
                         for t in tfs:
@@ -593,11 +593,11 @@ class Compositor:
                                 known.pop(t, None)
                         layered.pop(sc, None)
                     if held is None or held[0] != sig:
-                        rects.append(self.view(sc, width, height))
+                        rects.append(self.clip(sc.canvas, sc.view.region, width, height))
                         self.projected[sc] = (sig, None)
                 elif sc in self.projected:
                     del self.projected[sc]
-                    rects.append(self.view(sc, width, height))
+                    rects.append(self.clip(sc.canvas, sc.view.region, width, height))
                     layered.pop(sc, None)
             fast = False
             if live:
@@ -665,8 +665,8 @@ class Compositor:
                             else:
                                 cache[1][slot] = (x + xo, y - yo, state[2])
             if live:
-                view = self.view(sc, width, height)
-                cam = _projection.camera(sc, view) if proj else None
+                view = self.clip(sc.canvas, sc.view.region, width, height)
+                cam = _projection.Projector(sc, view) if proj else None
                 for light in sc.lights:
                     if not light.glowing():
                         continue
@@ -706,7 +706,7 @@ class Compositor:
         layers = []
         for w in items:
             sc = scene_of(w)
-            view = self.view(sc, width, height)
+            view = self.clip(sc.canvas, sc.view.region, width, height)
             ext = self.extent(sc, view) if self.roll(sc) else view
             bg = self.bgstyle(sc.bgcolor) if autobg and getattr(w, 'autobg', True) else None
             roster = sc._roster()
@@ -714,18 +714,18 @@ class Compositor:
             lit = []
             if view[0] < view[2] and view[1] < view[3]:
                 if sc.projected():
-                    cam = _projection.camera(sc, view)
+                    cam = _projection.Projector(sc, view)
                     for light in sc.lights:
                         if light.glowing():
                             rows = light.halo(cam, view)[1]
                             if rows:
                                 lit.append((light, rows))
                 else:
-                    camx = sc.iround(sc.camx)
-                    camy = sc.iround(sc.camy)
+                    camx = sc.iround(sc.camera.transform.x)
+                    camy = sc.iround(sc.camera.transform.y)
                     for light in sc.lights:
                         if light.glowing():
-                            rows = light.glowrows(camx, camy, sc.dimxoffset, sc.dimyoffset, ext)
+                            rows = light.glowrows(camx, camy, sc.view.x, (-sc.view.y), ext)
                             if rows:
                                 lit.append((light, rows))
             if mirror is not None:
@@ -826,18 +826,18 @@ class Compositor:
 
     @staticmethod
     def roll(sc):
-        return 0.0 if sc.projected() else sc.camrotation % 360.0
+        return 0.0 if sc.projected() else sc.camera.transform.rotation % 360.0
 
     @staticmethod
     def signature(sc, tfs, env, view):
-        return (env, view, sc.camrotation, tuple(sorted(sc._camturn.items())), sc.perspective, tuple(sc._camext), sc.aspect,
-                sc.renderdistance, sc.nearclip, sc.fog, sc.fogstart, sc.fogcolor,
+        return (env, view, sc.camera.transform.rotation, tuple(sorted(sc.camera.transform._turns.items())), sc.camera.lens.perspective, tuple(sc.camera.transform._p[2:]), sc.aspect,
+                sc.camera.lens.far, sc.camera.lens.near, sc.fog.distance, sc.fog.start, sc.fog.color,
                 tuple([(t, t._rev, tuple(t._p)) for t in tfs if t.projected]))
 
     def raster(self, sc, tfs, view, bg):
         if view[0] >= view[2] or view[1] >= view[3]:
             return []
-        cam = _projection.camera(sc, view)
+        cam = _projection.Projector(sc, view)
         buf = _projection.depthbuffer(cam)
         shaded = bool(sc.lights) or sc.ambient < 1
         faced = any(l.on and l.faces for l in sc.lights)
@@ -1345,7 +1345,7 @@ class Compositor:
             previous = self.rotated.get(sc)
             if not angle and previous is None:
                 continue
-            view = self.view(sc, width, height)
+            view = self.clip(sc.canvas, sc.view.region, width, height)
             key = (angle, sc.aspect, view)
             if key != previous or dirty:
                 rects.append(view)

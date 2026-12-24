@@ -11,7 +11,7 @@ from ttyengine import scene as scene_mod
 def make_scene(seed):
     rng = random.Random(seed)
     sc = scene_mod.Scene()
-    sc.termx, sc.termy, sc.dimx, sc.dimy = 160, 50, 160, 50
+    sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height = 160, 50, 160, 50
     objs = []
     for _ in range(rng.randint(5, 90)):
         kw = {"dynamic": False, "solid": rng.random() < 0.9}
@@ -86,7 +86,7 @@ class NearLightTests(unittest.TestCase):
         for seed in range(14):
             rng = random.Random(900 + seed)
             sc = scene_mod.Scene()
-            sc.termx, sc.termy, sc.dimx, sc.dimy = 120, 40, 120, 40
+            sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height = 120, 40, 120, 40
             sc.ambient = rng.choice([1, 0.6, 0.3])
             objs = [sc.obj().create(rng.choice(self.TEXTS), rng.randint(-50, 50), rng.randint(-18, 18), dynamic=False, solid=rng.random() < 0.8)
                     for _ in range(40)]
@@ -114,7 +114,7 @@ class NearLightTests(unittest.TestCase):
 
     def test_far_light_changes_do_not_invalidate_a_cached_object(self):
         sc = scene_mod.Scene()
-        sc.termx, sc.termy, sc.dimx, sc.dimy = 120, 40, 120, 40
+        sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height = 120, 40, 120, 40
         sc.ambient = 0.5
         o = sc.obj().create("##", -50, 10, dynamic=False, solid=True)
         lamp = sc.obj().create("*", 50, -10, dynamic=False, light={"radius": 5})
@@ -129,9 +129,9 @@ class NearLightTests(unittest.TestCase):
 
     def test_projected_matches_the_original_expression(self):
         sc = scene_mod.Scene()
-        sc.termx, sc.termy, sc.dimx, sc.dimy = 120, 40, 120, 40
+        sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height = 120, 40, 120, 40
         def original():
-            return bool(sc._perspective or sc._camturn or sc._renderdistance or sc._fog or any([t._turns for t in sc._spun]))
+            return bool(sc.camera.lens.perspective or sc.camera.transform._turns or sc.camera.lens.far or sc.fog.distance or any([t._turns for t in sc._spun]))
         self.assertEqual(sc.projected(), original())
         o = sc.obj().create("##", 0, 0, dynamic=False, solid=False)
         self.assertEqual(sc.projected(), original())
@@ -139,7 +139,7 @@ class NearLightTests(unittest.TestCase):
         self.assertEqual(sc.projected(), original())
         o.transform.xrotation = 0
         self.assertEqual(sc.projected(), original())
-        sc.fog = 0.3
+        sc.fog.distance = 0.3
         self.assertEqual(sc.projected(), original())
 
 

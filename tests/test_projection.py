@@ -12,8 +12,8 @@ from ttyengine.ascii_styler import Styler
 
 def make_scene():
     sc = scene_mod.Scene()
-    sc.termx, sc.termy, sc.dimx, sc.dimy = 60, 20, 60, 20
-    sc.camx, sc.camy = -30, 10
+    sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height = 60, 20, 60, 20
+    sc.camera.transform.x, sc.camera.transform.y = -30, 10
     return sc
 
 
@@ -94,7 +94,7 @@ class CameraTests(unittest.TestCase):
     def build(self, **cam):
         sc = make_scene()
         for key, value in cam.items():
-            setattr(sc, key, value)
+            setattr(sc.camera.lens if key == 'perspective' else sc.camera.transform, key, value)
         sc.obj().create('A', 0, 0)
         sc.obj().create('B', 5, 0, z=3)
         return sc
@@ -105,15 +105,15 @@ class CameraTests(unittest.TestCase):
         self.assertEqual(column(shown(sc), 'B'), [(11, 36)])
 
     def test_zrotation_is_the_legacy_roll(self):
-        a = self.build(camzrotation=90)
-        b = self.build(camrotation=90)
-        self.assertEqual(a.camzrotation, 90)
+        a = self.build(zrotation=90)
+        b = self.build(rotation=90)
+        self.assertEqual(a.camera.transform.zrotation, 90)
         self.assertEqual(shown(a), shown(b))
         self.assertFalse(a.projected())
 
     def test_projected_roll_matches_legacy_roll(self):
-        legacy = self.build(camzrotation=90)
-        proj = self.build(camzrotation=90, camxrotation=1e-9)
+        legacy = self.build(zrotation=90)
+        proj = self.build(zrotation=90, xrotation=1e-9)
         self.assertTrue(proj.projected())
         self.assertEqual(column(shown(legacy), 'B'), column(shown(proj), 'B'))
 
@@ -125,26 +125,26 @@ class CameraTests(unittest.TestCase):
         sc = make_scene()
         sc.obj().create(None, 0, 0, sprite=Styler.sprite(['a', 'b', 'c'], step=2))
         self.assertEqual(shown(sc), {(11, 31): 'c'})
-        sc.camyrotation = 90
+        sc.camera.transform.yrotation = 90
         self.assertEqual(shown(sc), {(11, 31): 'a', (11, 35): 'b', (11, 39): 'c'})
 
     def test_xrotation_swings_depth_into_height(self):
         sc = make_scene()
         sc.obj().create(None, 0, 0, sprite=Styler.sprite(['a', 'b', 'c'], step=2))
-        sc.camxrotation = 90
+        sc.camera.transform.xrotation = 90
         self.assertEqual(shown(sc), {(11, 31): 'a', (13, 31): 'b', (15, 31): 'c'})
 
     def test_near_layers_hide_far_ones_and_grow_with_perspective(self):
         sc = make_scene()
         sc.obj().create(None, 0, 0, sprite=Styler.sprite(['a', 'b', 'c'], step=2))
-        sc.perspective = 10
+        sc.camera.lens.perspective = 10
         self.assertEqual(set(shown(sc).values()), {'c'})
         self.assertGreater(len(shown(sc)), 1)
 
     def test_objects_behind_the_eye_are_culled(self):
         sc = make_scene()
         sc.obj().create('A', 0, 0, z=20)
-        sc.perspective = 10
+        sc.camera.lens.perspective = 10
         self.assertEqual(shown(sc), {})
 
     def test_custom_planes(self):
@@ -152,39 +152,40 @@ class CameraTests(unittest.TestCase):
         sc.axes = 4
         sc.obj().create(None, 0, 0, sprite=Styler.sprite(['a', 'b'], axes='w', step=2))
         self.assertEqual(shown(sc), {(11, 31): 'b'})
-        sc.camturn('x', 'w', 90)
+        sc.camera.transform.turn('x', 'w', 90)
         self.assertEqual(len(shown(sc)), 2)
-        self.assertEqual(sc.camturn('x', 'w'), 90)
+        self.assertEqual(sc.camera.transform.turn('x', 'w'), 90)
 
     def test_bad_planes_and_perspective(self):
         sc = make_scene()
         with self.assertRaises(ValueError):
-            sc.camturn('x', 'x', 10)
+            sc.camera.transform.turn('x', 'x', 10)
         with self.assertRaises(ValueError):
-            sc.camturn('x', 'w', 10)
+            sc.camera.transform.turn('x', 'w', 10)
 
     def test_callbacks_fire(self):
         sc = make_scene()
         seen = []
-        sc.oncam(lambda *a: seen.append(a))
-        sc.camxrotation = 10
-        sc.camyrotation = 20
-        sc.perspective = 5
+        sc.camera.transform.onchange(lambda *a: seen.append(a))
+        sc.camera.lens.onchange(lambda *a: seen.append(a))
+        sc.camera.transform.xrotation = 10
+        sc.camera.transform.yrotation = 20
+        sc.camera.lens.perspective = 5
         self.assertEqual(len(seen), 3)
 
     def test_leaving_projection_restores_the_flat_view(self):
         sc = self.build()
         before = shown(sc)
-        sc.camxrotation = 40
+        sc.camera.transform.xrotation = 40
         shown(sc)
-        sc.camxrotation = 0
+        sc.camera.transform.xrotation = 0
         self.assertEqual(shown(sc), before)
 
     def test_unprojected_objects_stay_flat(self):
         sc = make_scene()
         sc.obj().create('H', 0, 0, projected=False)
         sc.obj().create('P', 0, 3)
-        sc.camyrotation = 90
+        sc.camera.transform.yrotation = 90
         found = shown(sc)
         self.assertEqual(column(found, 'H'), [(11, 31)])
         self.assertEqual(column(found, 'P'), [(8, 31)])
@@ -211,7 +212,7 @@ class RotatedSpriteTests(unittest.TestCase):
     def test_rotated_sprite_renders_like_the_plain_object(self):
         def draw(sprite):
             sc = make_scene()
-            sc.camxrotation = 1e-9
+            sc.camera.transform.xrotation = 1e-9
             if sprite:
                 sc.obj().create(None, 0, 0, sprite=Styler.sprite(['AB\nCD\nEF']), rotation=33)
             else:
@@ -221,7 +222,7 @@ class RotatedSpriteTests(unittest.TestCase):
 
     def test_layers_turn_together(self):
         sc = make_scene()
-        sc.camxrotation = 1e-9
+        sc.camera.transform.xrotation = 1e-9
         sc.obj().create(None, 0, 0, sprite=Styler.sprite(['AA', 'BB'], step=2), rotation=90)
         self.assertEqual(set(shown(sc).values()), {'B'})
 
@@ -230,15 +231,15 @@ class CameraStateTests(unittest.TestCase):
     def test_custom_planes_round_trip(self):
         sc = make_scene()
         sc.axes = 4
-        sc.camxrotation = 10
-        sc.camturn('x', 'w', 30)
-        state = sc.camturns
+        sc.camera.transform.xrotation = 10
+        sc.camera.transform.turn('x', 'w', 30)
+        state = sc.camera.transform.turns
         other = make_scene()
         other.axes = 4
-        other.camturns = state
-        self.assertEqual(other.camturns, state)
-        self.assertEqual(other.camxrotation, 10)
-        other.camturns = {}
+        other.camera.transform.turns = state
+        self.assertEqual(other.camera.transform.turns, state)
+        self.assertEqual(other.camera.transform.xrotation, 10)
+        other.camera.transform.turns = {}
         self.assertFalse(other.projected())
 
 

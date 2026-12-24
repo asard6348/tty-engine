@@ -11,6 +11,7 @@ from .. import cells as _cells
 from .. import orient as _orient
 from .. import sprite as _sprite
 from ..ascii_styler import alphamark
+from ..observe import once_only as _once_only
 from .shared import _ALPHAS, _BGCODE, _NEIGHBOURS4, _NEIGHBOURS8, _NEIGHBOURS_HALF, _SGR, _argslen, _check_shadow, _contact_normal_cells, _contact_point_cells, _easing, _footprint, _mtv_cells, _styleprop
 from .inherit import _change_callback, _keyed, _lerpable
 
@@ -70,8 +71,82 @@ def _footprint_nd(radius, aspect, dims, shape):
 _SHADOW_VERSION = [0]
 _LIGHT_REV = [0]
 
+class Volume:
+    __slots__ = ('transform',)
+
+    def __init__(self, transform):
+        self.transform = transform
+
+    def aim(self, *args, **kwargs):
+        return self.transform._vol_aim(*args, **kwargs)
+
+    def approaching(self, *args, **kwargs):
+        return self.transform._vol_approaching(*args, **kwargs)
+
+    def bounce(self, *args, **kwargs):
+        return self.transform._vol_bounce(*args, **kwargs)
+
+    def cells(self, *args, **kwargs):
+        return self.transform._vol_cells(*args, **kwargs)
+
+    def center(self, *args, **kwargs):
+        return self.transform._vol_center(*args, **kwargs)
+
+    def collides(self, *args, **kwargs):
+        return self.transform._vol_collides(*args, **kwargs)
+
+    def cut(self, *args, **kwargs):
+        return self.transform._vol_cut(*args, **kwargs)
+
+    def cutpoints(self, *args, **kwargs):
+        return self.transform._vol_cutpoints(*args, **kwargs)
+
+    def extent(self, *args, **kwargs):
+        return self.transform._vol_extent(*args, **kwargs)
+
+    def forward(self, *args, **kwargs):
+        return self.transform._vol_forward(*args, **kwargs)
+
+    def heading(self, *args, **kwargs):
+        return self.transform._vol_heading(*args, **kwargs)
+
+    def normal(self, *args, **kwargs):
+        return self.transform._vol_normal(*args, **kwargs)
+
+    def pivot(self, *args, **kwargs):
+        return self.transform._vol_pivot(*args, **kwargs)
+
+    def point(self, *args, **kwargs):
+        return self.transform._vol_point(*args, **kwargs)
+
+    def rtext_to_world(self, *args, **kwargs):
+        return self.transform._vol_rtext_to_world(*args, **kwargs)
+
+    def size(self, *args, **kwargs):
+        return self.transform._vol_size(*args, **kwargs)
+
+    def split(self, *args, **kwargs):
+        return self.transform._vol_split(*args, **kwargs)
+
+    def split_at(self, *args, **kwargs):
+        return self.transform._vol_split_at(*args, **kwargs)
+
+    def tolocal(self, *args, **kwargs):
+        return self.transform._vol_tolocal(*args, **kwargs)
+
+    def toworld(self, *args, **kwargs):
+        return self.transform._vol_toworld(*args, **kwargs)
+
+    def world_to_rtext(self, *args, **kwargs):
+        return self.transform._vol_world_to_rtext(*args, **kwargs)
+
+    def worldcells(self, *args, **kwargs):
+        return self.transform._vol_worldcells(*args, **kwargs)
+
 class transform(_change_callback, _lerpable, _keyed):
     _rev = 0
+    _zsign = -1
+    _viewing = False
 
     def __setattr__(self, name, value, _set=object.__setattr__):
         _set(self, name, value)
@@ -326,7 +401,7 @@ class transform(_change_callback, _lerpable, _keyed):
     def spun(self):
         found = []
         if self._rotation % 360:
-            rad = math.radians(-self._rotation)
+            rad = math.radians(self._zsign * self._rotation)
             found.append((0, 1, math.cos(rad), math.sin(rad)))
         for (i, j), angle in sorted(self._turns.items()):
             rad = math.radians(angle)
@@ -340,12 +415,13 @@ class transform(_change_callback, _lerpable, _keyed):
         n = len(self._p)
         delta = _orient.build([_orient.plane(*step) for step in steps], n)
         held = _orient.build(self.spun(), n)
-        z, found = _orient.decompose(_orient.multiply(held, delta) if local else _orient.multiply(delta, held))
+        pair = (held, delta) if local != self._viewing else (delta, held)
+        z, found = _orient.decompose(_orient.multiply(*pair))
         for key in [k for k in self._turns if k not in found]:
             self._turn(key, 0, _orient.label(key))
         for key, angle in found.items():
             self._turn(key, angle, _orient.label(key))
-        rot = (-z) % 360.0
+        rot = (self._zsign * z) % 360.0
         if rot != self._rotation % 360.0:
             self.rotation = rot
 
@@ -354,10 +430,10 @@ class transform(_change_callback, _lerpable, _keyed):
         j = _ax.NAMES.index(b) if isinstance(b, str) else b
         if i == j or not (0 <= i < len(self._p) and 0 <= j < len(self._p)):
             raise ValueError('a rotation needs two different axes of the scene')
-        self._spinby([(i, j, -angle if (i, j) == (0, 1) else angle)], local)
+        self._spinby([(i, j, self._zsign * angle if (i, j) == (0, 1) else angle)], local)
 
     def rotateby(self, x=0, y=0, z=0, local=True):
-        self._spinby([(0, 1, -z), (1, 2, x), (2, 0, y)], local)
+        self._spinby([(0, 1, self._zsign * z), (1, 2, x), (2, 0, y)], local)
 
     def parts(self):
         p = self._p
@@ -1580,26 +1656,16 @@ class transform(_change_callback, _lerpable, _keyed):
         return self._split_cb
 
     def onsplit(self, cb, once=False):
-        if once:
-            l = _argslen(cb)
-            fired = [False]
-            orig = cb
-            def wrapped(parts=None, obj_ref=None):
-                if fired[0]: return
-                fired[0] = True
-                if wrapped in self._onsplit:
-                    del self._onsplit[wrapped]
-                if l > 1: orig(parts, obj_ref)
-                elif l > 0: orig(parts)
-                else: orig()
-            cb = wrapped
-            self._onsplit[cb] = 2
-        else:
+        if not once:
             self._onsplit[cb] = _argslen(cb)
-        return cb
+            return cb
+        wrapped = _once_only(cb, None, lambda held: self._onsplit.pop(held, None))
+        self._onsplit[wrapped] = 2
+        return wrapped
 
     def offsplit(self, cb):
-        self._onsplit = {f:par for f,par in self._onsplit.items() if f is not cb}
+        self._onsplit = {f: par for f, par in self._onsplit.items()
+                         if f is not cb and getattr(f, '__wrapped__', None) is not cb}
 
     def xlen(self, text=None):
         if text is None:
@@ -1664,7 +1730,7 @@ class transform(_change_callback, _lerpable, _keyed):
     def center(self, local=False):
         return self.extent(local)[:2]
 
-    def centre(self, local=False):
+    def _vol_center(self, local=False):
         found = list(self.center(local))
         held = self._sprite
         mid = held.centre()[2:] if held is not None else ()
@@ -1809,7 +1875,7 @@ class transform(_change_callback, _lerpable, _keyed):
             found.update((rx + c, ry - r) + at for r, width in rows.items() for c in range(width))
         return found
 
-    def cells_nd(self, mode=None):
+    def _vol_cells(self, mode=None):
         mode = self._shadow if mode is None else _check_shadow(mode)
         if mode == 'hitbox':
             return self._nd_hitbox()
@@ -1818,8 +1884,8 @@ class transform(_change_callback, _lerpable, _keyed):
             return {c + extra for c in self.cells(mode)}
         return set(self._nd_map(mode == 'visual'))
 
-    def collides_nd(self, objs, mode=None):
-        mine = self.cells_nd(mode)
+    def _vol_collides(self, objs, mode=None):
+        mine = self._vol_cells(mode)
         if not isinstance(objs, (list, tuple, set)):
             objs = [objs]
         found = {}
@@ -1830,12 +1896,12 @@ class transform(_change_callback, _lerpable, _keyed):
             ot = getattr(other, 'transform', None)
             if other is self.obj or ot is None:
                 continue
-            inter = mine & ot.cells_nd(mode)
+            inter = mine & ot._vol_cells(mode)
             if inter:
                 found[other] = inter
         return found
 
-    def tolocal_nd(self, points):
+    def _vol_tolocal(self, points):
         base = self._nd_base()
         found = set()
         for point in points:
@@ -1843,7 +1909,7 @@ class transform(_change_callback, _lerpable, _keyed):
             found.add((q[0] - base[0], base[1] - q[1]) + tuple([a - b for a, b in zip(q[2:], base[2:])]))
         return found
 
-    def toworld_nd(self, points):
+    def _vol_toworld(self, points):
         base = self._nd_base()
         found = set()
         for point in points:
@@ -1851,18 +1917,18 @@ class transform(_change_callback, _lerpable, _keyed):
             found.add((q[0] + base[0], base[1] - q[1]) + tuple([a + b for a, b in zip(q[2:], base[2:])]))
         return found
 
-    def worldcells_nd(self):
+    def _vol_worldcells(self):
         return set(self._nd_map())
 
-    def world_to_rtext_nd(self, point):
+    def _vol_world_to_rtext(self, point):
         return list(self._nd_map().get(self._nd_point(point), ()))
 
-    def rtext_to_world_nd(self, coord):
+    def _vol_rtext_to_world(self, coord):
         coord = tuple(coord)
         found = [key for key, coords in self._nd_map().items() if coord in coords]
         return min(found) if found else None
 
-    def extent_nd(self, local=False):
+    def _vol_extent(self, local=False):
         held = self._nd_held()
         p = self._p
         n = len(p)
@@ -1884,7 +1950,7 @@ class transform(_change_callback, _lerpable, _keyed):
             half.append((high - low + steps.get(k, 1)) / 2)
         return tuple(centre), tuple(half)
 
-    def lens_nd(self):
+    def _vol_size(self):
         held = self._nd_held()
         n = len(self._p)
         solid = [coord for coord, cell in held.cells.items() if cell[0] != ' ']
@@ -1899,8 +1965,8 @@ class transform(_change_callback, _lerpable, _keyed):
             found.append(int(round((max(values) - min(values)) / steps.get(k, 1))) + 1)
         return tuple(found)
 
-    def pivot_nd(self, local=False):
-        return tuple(self.pivot(local)) + tuple(self.centre(local)[2:])
+    def _vol_pivot(self, local=False):
+        return tuple(self.pivot(local)) + tuple(self._vol_center(local)[2:])
 
     @staticmethod
     def _nd_unit(vec):
@@ -1923,33 +1989,33 @@ class transform(_change_callback, _lerpable, _keyed):
             found.append((key[0], key[1], math.cos(rad), math.sin(rad)))
         return found
 
-    def heading_nd(self, offset=0, angle=None, turns=None):
+    def _vol_heading(self, offset=0, angle=None, turns=None):
         n = len(self._p)
         rad = math.radians((self._rotation if angle is None else angle) + offset)
         vec = [math.sin(rad), math.cos(rad)] + [0.0] * (n - 2)
         _sprite._spin(vec, self._nd_planes(self._turns if turns is None else turns))
         return self._nd_unit(vec)
 
-    def forward_nd(self, move=1, offset=0, angle=None, turns=None):
+    def _vol_forward(self, move=1, offset=0, angle=None, turns=None):
         aspect = self.aspect
-        vec = self.heading_nd(offset, angle, turns)
+        vec = self._vol_heading(offset, angle, turns)
         return (vec[0] * move,) + tuple([v * aspect * move for v in vec[1:]])
 
-    def point_nd(self, *target, origin=None):
+    def _vol_point(self, *target, origin=None):
         n = len(self._p)
         if len(target) == 1 and isinstance(target[0], (tuple, list)):
             target = tuple(target[0])
         if not 2 <= len(target) <= n:
             raise ValueError('a target takes between 2 and %d values, got %d' % (n, len(target)))
-        start = self.pivot_nd() if origin is None else tuple(origin)
+        start = self._vol_pivot() if origin is None else tuple(origin)
         aspect = self.aspect
         delta = [t - o for t, o in zip(target, start)]
         delta += [0.0] * (n - len(delta))
         delta[0] *= aspect
         return self._nd_unit(delta)
 
-    def aim_nd(self, obj):
-        return self.point_nd(*obj.transform.pivot_nd())
+    def _vol_aim(self, obj):
+        return self._vol_point(*obj.transform._vol_pivot())
 
     @staticmethod
     def _nd_dot(a, b):
@@ -1958,23 +2024,23 @@ class transform(_change_callback, _lerpable, _keyed):
             total += x * y
         return total
 
-    def approaching_nd(self, normal, heading=None):
-        heading = self.heading_nd() if heading is None else heading
+    def _vol_approaching(self, normal, heading=None):
+        heading = self._vol_heading() if heading is None else heading
         return self._nd_dot(heading, normal) < 0
 
-    def bounce_nd(self, normal, heading=None, incoming_only=False):
-        heading = self.heading_nd() if heading is None else tuple(heading)
-        if incoming_only and not self.approaching_nd(normal, heading):
+    def _vol_bounce(self, normal, heading=None, incoming_only=False):
+        heading = self._vol_heading() if heading is None else tuple(heading)
+        if incoming_only and not self._vol_approaching(normal, heading):
             return heading
         unit = self._nd_unit(normal)
         scale = 2 * self._nd_dot(heading, unit)
         return tuple([h - scale * u for h, u in zip(heading, unit)])
 
-    def normal_nd(self, other, local=None):
+    def _vol_normal(self, other, local=None):
         me = self.obj if local is None else getattr(local, 'obj', local)
         other = getattr(other, 'obj', other)
-        mine = me.transform.cells_nd()
-        theirs = other.transform.cells_nd()
+        mine = me.transform._vol_cells()
+        theirs = other.transform._vol_cells()
         if not mine or not theirs:
             return None
         n = len(self._p)
@@ -2034,7 +2100,7 @@ class transform(_change_callback, _lerpable, _keyed):
             return axis
         return smooth
 
-    def cutpoints_nd(self, points, r=1, shape='sphere'):
+    def _vol_cutpoints(self, points, r=1, shape='sphere'):
         offsets = _footprint_nd(r, self.aspect, len(self._p), shape)
         mapping = self._nd_map()
         hit = set()
@@ -2048,8 +2114,8 @@ class transform(_change_callback, _lerpable, _keyed):
             return self._clear({coord[:2] for coord in hit})
         return self._nd_clear(hit)
 
-    def cut_nd(self, point, r=1, shape='sphere'):
-        return self.cutpoints_nd([point], r, shape)
+    def _vol_cut(self, point, r=1, shape='sphere'):
+        return self._vol_cutpoints([point], r, shape)
 
     def _nd_rebuild(self, held, cells):
         low = [min([c[i] for c in cells]) for i in range(held.rank)]
@@ -2217,7 +2283,7 @@ class transform(_change_callback, _lerpable, _keyed):
         do_split()
         return do_split
 
-    def split_nd(self, callback=None, diagonal=True):
+    def _vol_split(self, callback=None, diagonal=True):
         if getattr(self.obj, 'transform', None) is not self:
             return
         if self._sprite is None:
@@ -2234,7 +2300,7 @@ class transform(_change_callback, _lerpable, _keyed):
         self._split_cb = self._spawn_nd(components, callback)
         return self._split_cb
 
-    def split_at_nd(self, wall_cells, callback=None, diagonal=True):
+    def _vol_split_at(self, wall_cells, callback=None, diagonal=True):
         if getattr(self.obj, 'transform', None) is not self:
             return
         if self._sprite is None:
@@ -2267,6 +2333,10 @@ class transform(_change_callback, _lerpable, _keyed):
             components.extend(self._fragments_nd(remaining, diagonal))
         self._split_cb = self._spawn_nd(components, callback)
         return self._split_cb
+
+    @property
+    def volume(self):
+        return Volume(self)
 
     @property
     def animating(self):

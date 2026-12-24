@@ -19,9 +19,9 @@ transform_mod = sys.modules['ttyengine.components.transform']
 
 def make_scene(gravity=(0, 0)):
     sc = scene_mod.Scene()
-    sc.termx, sc.termy, sc.dimx, sc.dimy = 60, 20, 60, 20
-    sc.camx, sc.camy = -30, 10
-    sc.gravity = gravity
+    sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height = 60, 20, 60, 20
+    sc.camera.transform.x, sc.camera.transform.y = -30, 10
+    sc.physics.gravity = gravity
     return sc
 
 
@@ -232,7 +232,7 @@ class TrackingTests(unittest.TestCase):
 class CacheInvariantTests(unittest.TestCase):
     def fresh_front(self, sc):
         comp = Compositor()
-        comp.compose([sc], [sc], (0, 0, sc.termx, sc.termy), (sc.termx, sc.termy), None, True)
+        comp.compose([sc], [sc], (0, 0, sc.canvas.width, sc.canvas.height), (sc.canvas.width, sc.canvas.height), None, True)
         return comp.front
 
     def test_incremental_rendering_matches_a_fresh_compositor(self):
@@ -283,7 +283,7 @@ class CacheInvariantTests(unittest.TestCase):
                 elif k == 10:
                     sc.bgcolor = rng.choice([(0, 0, 0), (30, 0, 40)])
                 elif k == 11:
-                    sc.camx = sc.camx + rng.choice([-1, 0, 1])
+                    sc.camera.transform.x = sc.camera.transform.x + rng.choice([-1, 0, 1])
                 else:
                     o.transform.alpha = rng.choice([None, 0.4, 0.8])
             sc.tick(True)

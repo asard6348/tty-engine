@@ -18,10 +18,10 @@ def build(seed,native):
     if not native: P._nat_mod=None
     try:
         rng=random.Random(seed)
-        sc=sm.Scene(); sc.termx,sc.termy,sc.dimx,sc.dimy=140,45,140,45
-        sc.camx,sc.camy=-70,22; sc.gravity=(0,rng.choice([-1,-1,-0.5,-2]))
-        if rng.random()<.3: sc.drag=rng.choice([0.99,0.95])
-        if rng.random()<.3: sc.precision=rng.choice([0.25,1,0.4])
+        sc=sm.Scene(); sc.canvas.width,sc.canvas.height,sc.view.width,sc.view.height=140,45,140,45
+        sc.camera.transform.x,sc.camera.transform.y=-70,22; sc.physics.gravity=(0,rng.choice([-1,-1,-0.5,-2]))
+        if rng.random()<.3: sc.physics.drag=rng.choice([0.99,0.95])
+        if rng.random()<.3: sc.physics.precision=rng.choice([0.25,1,0.4])
         sc.obj().create("#"*130,-65,-20,dynamic=False,solid=True)
         sc.obj().create("#\n"*40,-66,-20,dynamic=False,solid=True)
         sc.obj().create("#\n"*40,65,-20,dynamic=False,solid=True)

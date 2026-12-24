@@ -342,7 +342,7 @@ class light(_lerpable, _keyed):
         reach_x = span / self.t.aspect + 2
         reach_y = span + 2
         found = []
-        pool = list(self.scene.solids)
+        pool = list(self.scene.physics.solids)
         listed = {id(o) for o in pool}
         pool.extend(o for o in self.scene.objs
                     if id(o) not in listed and getattr(getattr(o, 'transform', None), '_shadow', None) is not None)

@@ -90,7 +90,7 @@ def depths(sc):
 
 def build(sprite):
     sc = make_scene()
-    sc.perspective = 50
+    sc.camera.lens.perspective = 50
     obj = sc.obj().create(None, 0, 0, sprite=sprite)
     return sc, obj
 
@@ -98,29 +98,29 @@ def build(sprite):
 class RenderedHoleTests(unittest.TestCase):
     def test_unit_layers_swung_into_the_width_leave_no_gap(self):
         sc, _ = build(Styler.sprite(['a', 'b', 'c'], step=1))
-        sc.perspective = 0
-        sc.camyrotation = 90
+        sc.camera.lens.perspective = 0
+        sc.camera.transform.yrotation = 90
         found = shown(sc)
         self.assertEqual(found, {(11, 31): 'a', (11, 32): 'b', (11, 33): 'b', (11, 34): 'c', (11, 35): 'c'})
 
     def test_spaced_layers_stay_separate(self):
         sc, _ = build(Styler.sprite(['a', 'b', 'c'], step=2))
-        sc.perspective = 0
-        sc.camyrotation = 90
+        sc.camera.lens.perspective = 0
+        sc.camera.transform.yrotation = 90
         self.assertEqual(shown(sc), {(11, 31): 'a', (11, 35): 'b', (11, 39): 'c'})
 
     def test_unit_layers_swung_into_the_height_stay_as_they_were(self):
         sc, _ = build(Styler.sprite(['a', 'b', 'c'], step=1))
-        sc.perspective = 0
-        sc.camxrotation = 90
+        sc.camera.lens.perspective = 0
+        sc.camera.transform.xrotation = 90
         self.assertEqual(shown(sc), {(11, 31): 'a', (12, 31): 'b', (13, 31): 'c'})
 
     def test_flat_plane_has_no_holes_under_the_camera(self):
         plane = Shapes.block((12, 0.9, 8), char='#', filled=True)
         for turns in ((0, 70, 50), (0, 70, 0), (20, 55, 30), (40, 0, 50), (10, 85, 10)):
             sc, obj = build(plane)
-            sc.camxrotation, sc.camyrotation, sc.camzrotation = turns
-            sc.follow(obj)
+            sc.camera.transform.xrotation, sc.camera.transform.yrotation, sc.camera.transform.zrotation = turns
+            sc.camera.follow(obj)
             found = shown(sc)
             self.assertTrue(found)
             self.assertEqual(enclosed(found), set(), turns)
@@ -132,7 +132,7 @@ class RenderedHoleTests(unittest.TestCase):
             sc, obj = build(plane)
             t = obj.transform
             t.xrotation, t.yrotation, t.zrotation = turns
-            sc.follow(obj)
+            sc.camera.follow(obj)
             found = shown(sc)
             self.assertTrue(found)
             self.assertEqual(enclosed(found), set(), turns)
@@ -145,8 +145,8 @@ class RenderedHoleTests(unittest.TestCase):
         for shape in shapes:
             for turns in ((0, 70, 25), (20, 15, 50), (40, 45, 0), (10, 80, 80)):
                 sc, obj = build(shape)
-                sc.camxrotation, sc.camyrotation, sc.camzrotation = turns
-                sc.follow(obj)
+                sc.camera.transform.xrotation, sc.camera.transform.yrotation, sc.camera.transform.zrotation = turns
+                sc.camera.follow(obj)
                 found = shown(sc)
                 self.assertEqual(enclosed(found), set(), turns)
 
@@ -156,8 +156,8 @@ class RenderedHoleTests(unittest.TestCase):
         for shell in shells:
             for turns in ((0, 0, 0), (20, 35, 0), (35, 60, 15), (10, 80, 40), (50, 20, 70), (25, 45, 45)):
                 sc, obj = build(shell)
-                sc.camxrotation, sc.camyrotation, sc.camzrotation = turns
-                sc.follow(obj)
+                sc.camera.transform.xrotation, sc.camera.transform.yrotation, sc.camera.transform.zrotation = turns
+                sc.camera.follow(obj)
                 self.assertEqual(enclosed(shown(sc)), set(), turns)
 
     def test_turned_shells_have_no_enclosed_holes(self):
@@ -165,24 +165,24 @@ class RenderedHoleTests(unittest.TestCase):
             sc, obj = build(Shapes.ellipse((6, 6, 6)))
             t = obj.transform
             t.xrotation, t.yrotation, t.zrotation = turns
-            sc.follow(obj)
+            sc.camera.follow(obj)
             self.assertEqual(enclosed(shown(sc)), set(), turns)
 
     def test_spun_sphere_shell_has_no_sealed_holes(self):
         shell = Shapes.ellipse((20, 20, 20), filled=True, surface=True, uniform=True)
         for turns in ((40, 40, 40), (50, 50, 50), (60, 60, 60), (130, 130, 130)):
             sc, obj = build(shell)
-            sc.perspective = 40
+            sc.camera.lens.perspective = 40
             t = obj.transform
             t.xrotation, t.yrotation, t.zrotation = turns
-            sc.follow(obj)
+            sc.camera.follow(obj)
             self.assertEqual(sealed(shown(sc)), set(), turns)
 
     def test_sphere_shell_cell_count_stays_steady_while_spinning(self):
         shell = Shapes.ellipse((20, 20, 20), filled=True, surface=True, uniform=True)
         sc, obj = build(shell)
-        sc.perspective = 40
-        sc.follow(obj)
+        sc.camera.lens.perspective = 40
+        sc.camera.follow(obj)
         t = obj.transform
         counts = []
         for _ in range(36):
@@ -196,18 +196,18 @@ class RenderedHoleTests(unittest.TestCase):
 
     def test_text_objects_are_filled_too(self):
         sc = make_scene()
-        sc.perspective = 50
+        sc.camera.lens.perspective = 50
         sc.obj().create('\n'.join(['#' * 30] * 6), 0, 0)
-        sc.camyrotation = 70
-        sc.camzrotation = 40
+        sc.camera.transform.yrotation = 70
+        sc.camera.transform.zrotation = 40
         found = shown(sc)
         self.assertEqual(enclosed(found), set())
 
     def test_spun_wireframe_cube_stays_in_one_piece(self):
         wire = Shapes.block((14, 14, 14), filled=False, surface=True, uniform=True)
         sc, obj = build(wire)
-        sc.perspective = 40
-        sc.follow(obj)
+        sc.camera.lens.perspective = 40
+        sc.camera.follow(obj)
         t = obj.transform
         for turn in (31, 32, 34, 38, 45, 60, 100):
             t.xrotation = t.yrotation = t.zrotation = turn
@@ -215,8 +215,8 @@ class RenderedHoleTests(unittest.TestCase):
 
     def test_spun_triangle_stays_in_one_piece(self):
         sc, obj = build(Shapes.triangle(14, (14, 14), uniform=True))
-        sc.perspective = 40
-        sc.follow(obj)
+        sc.camera.lens.perspective = 40
+        sc.camera.follow(obj)
         t = obj.transform
         for turn in (16, 17, 19, 20, 22, 23, 50):
             t.xrotation = t.yrotation = t.zrotation = turn
@@ -224,9 +224,9 @@ class RenderedHoleTests(unittest.TestCase):
 
     def test_turned_text_row_stays_in_one_piece(self):
         sc = make_scene()
-        sc.perspective = 40
+        sc.camera.lens.perspective = 40
         obj = sc.obj().create('#' * 40, 0, 0)
-        sc.follow(obj)
+        sc.camera.follow(obj)
         t = obj.transform
         for turn in (1, 2, 3, 4, 5, 9, 10, 11):
             t.xrotation = t.yrotation = t.zrotation = turn
@@ -234,10 +234,10 @@ class RenderedHoleTests(unittest.TestCase):
 
     def test_camera_turns_keep_a_text_row_in_one_piece(self):
         sc = make_scene()
-        sc.perspective = 40
+        sc.camera.lens.perspective = 40
         sc.obj().create('#' * 40, 0, 0)
         for x, y, z in ((10, 60, 20), (35, 70, 5), (60, 20, 45), (80, 15, 30)):
-            sc.camxrotation, sc.camyrotation, sc.camzrotation = x, y, z
+            sc.camera.transform.xrotation, sc.camera.transform.yrotation, sc.camera.transform.zrotation = x, y, z
             self.assertEqual(pieces(shown(sc)), 1, (x, y, z))
 
     def test_far_faces_do_not_show_through_a_turned_cube(self):
@@ -246,11 +246,11 @@ class RenderedHoleTests(unittest.TestCase):
                            ((113, 133, 214), (18, 23)), ((220, 56, 15), (52, 19)),
                            ((139, 126, 211), (35, 54)), ((69, 290, 302), (11, 17))):
             sc, obj = build(shell)
-            sc.perspective = 40
+            sc.camera.lens.perspective = 40
             t = obj.transform
             t.xrotation, t.yrotation, t.zrotation = turns
-            sc.camxrotation, sc.camyrotation = cam
-            sc.follow(obj)
+            sc.camera.transform.xrotation, sc.camera.transform.yrotation = cam
+            sc.camera.follow(obj)
             self.assertEqual(veils(depths(sc)), 0, (turns, cam))
 
     def test_a_cube_around_the_eye_stays_closed_with_nearclip(self):
@@ -258,11 +258,11 @@ class RenderedHoleTests(unittest.TestCase):
         for eye in (2, 3, 5):
             for turn in (0, 20, 45, 70):
                 sc, obj = build(shell)
-                sc.perspective = eye
-                sc.nearclip = 3
+                sc.camera.lens.perspective = eye
+                sc.camera.lens.near = 3
                 t = obj.transform
                 t.xrotation = t.yrotation = t.zrotation = turn
-                sc.follow(obj, offset=(0, 0, 0))
+                sc.camera.follow(obj, offset=(0, 0, 0))
                 found = shown(sc)
                 self.assertEqual(sealed(found) if found else set(), set(), (eye, turn))
 
@@ -271,28 +271,28 @@ class RenderedHoleTests(unittest.TestCase):
         for eye in (4, 6):
             for turn in (0, 20, 45, 70):
                 sc, obj = build(shell)
-                sc.perspective = eye
+                sc.camera.lens.perspective = eye
                 t = obj.transform
                 t.xrotation = t.yrotation = t.zrotation = turn
-                sc.follow(obj, offset=(0, 0, 0))
+                sc.camera.follow(obj, offset=(0, 0, 0))
                 found = shown(sc)
                 self.assertEqual(sealed(found) if found else set(), set(), (eye, turn))
 
     def test_stretched_wireframe_near_a_low_eye_stays_in_one_piece(self):
         sc, obj = build(Shapes.block((8, 8, 8), filled=False, surface=True, uniform=True))
-        sc.perspective = 3
-        sc.camyrotation = 25
-        sc.follow(obj, offset=(-12, 0, -6))
+        sc.camera.lens.perspective = 3
+        sc.camera.transform.yrotation = 25
+        sc.camera.follow(obj, offset=(-12, 0, -6))
         self.assertEqual(pieces(shown(sc)), 1)
 
     def test_wireframe_edges_stay_sparse(self):
         sc, obj = build(Shapes.block((10, 10, 10), char='#'))
-        sc.camyrotation, sc.camxrotation = 33, 21
-        sc.follow(obj)
+        sc.camera.transform.yrotation, sc.camera.transform.xrotation = 33, 21
+        sc.camera.follow(obj)
         found = shown(sc)
         solid_sc, solid = build(Shapes.block((10, 10, 10), char='#', filled=True))
-        solid_sc.camyrotation, solid_sc.camxrotation = 33, 21
-        solid_sc.follow(solid)
+        solid_sc.camera.transform.yrotation, solid_sc.camera.transform.xrotation = 33, 21
+        solid_sc.camera.follow(solid)
         self.assertLess(len(found), len(shown(solid_sc)) // 2)
 
 
@@ -505,9 +505,9 @@ class BufferTests(unittest.TestCase):
     def test_blank_cells_of_a_sprite_are_never_filled(self):
         rows = ['# # # #', ' # # # ', '# # # #', ' # # # ']
         sc = make_scene()
-        sc.perspective = 50
+        sc.camera.lens.perspective = 50
         sc.obj().create('\n'.join(rows), 0, 0)
-        sc.camyrotation = 20
+        sc.camera.transform.yrotation = 20
         found = shown(sc)
         self.assertTrue(any((r, c + 1) not in found for r, c in found if (r, c + 2) in found))
 
@@ -519,14 +519,14 @@ class OffScreenTests(unittest.TestCase):
     def test_layers_entirely_off_screen_render_nothing(self):
         for x in (10000, -10000):
             sc = make_scene()
-            sc.perspective = 40
+            sc.camera.lens.perspective = 40
             sc.obj().create(sprite=Styler.sprite(['ab\ncd'] * 3), x=x, y=10, z=2)
             self.assertEqual(shown(sc), {})
 
     def test_closing_a_buffer_with_only_clipped_layers(self):
         sc = make_scene()
-        sc.perspective = 40
-        cam = projection.camera(sc, (0, 0, 20, 20))
+        sc.camera.lens.perspective = 40
+        cam = projection.Projector(sc, (0, 0, 20, 20))
         buf = projection.depthbuffer(cam)
         buf.open({0: 1})
         for z in (0, 1, 2):
@@ -536,7 +536,7 @@ class OffScreenTests(unittest.TestCase):
 
     def test_a_visible_neighbour_still_draws(self):
         sc = make_scene()
-        sc.perspective = 40
+        sc.camera.lens.perspective = 40
         sc.obj().create(sprite=Styler.sprite(['ab\ncd'] * 3), x=10000, y=10, z=2)
         sc.obj().create('XY', 10, 10, z=1)
         self.assertIn('X', shown(sc).values())

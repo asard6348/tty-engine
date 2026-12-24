@@ -32,7 +32,7 @@ def png_file(directory, width, height, pixel):
 
 def make_object(text='a', **kwargs):
     sc = scene_mod.Scene()
-    sc.termx, sc.termy, sc.dimx, sc.dimy = 60, 20, 60, 20
+    sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height = 60, 20, 60, 20
     return sc.obj().create(text, 0, 0, **kwargs).transform
 
 

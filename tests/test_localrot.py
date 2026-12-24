@@ -14,7 +14,7 @@ from ttyengine import scene as scene_mod
 
 def make_scene(axes=3):
     sc = scene_mod.Scene()
-    sc.termx, sc.termy, sc.dimx, sc.dimy = 60, 20, 60, 20
+    sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height = 60, 20, 60, 20
     sc.axes = axes
     return sc
 
@@ -182,42 +182,42 @@ class ObjectTests(unittest.TestCase):
 class CameraTests(unittest.TestCase):
     def setUp(self):
         self.sc = make_scene()
-        self.sc.perspective = 40
+        self.sc.camera.lens.perspective = 40
 
     def held(self, sc=None):
         sc = sc or self.sc
-        return orient.build(sc._planes(), sc._axes.n)
+        return orient.build(sc.camera.transform.spun(), sc._axes.n)
 
     def seen(self, point):
-        return projection.camera(self.sc, (0, 0, 60, 20)).base(point)
+        return projection.Projector(self.sc, (0, 0, 60, 20)).base(point)
 
     def test_local_turn_rotates_camera_space(self):
-        self.sc.camrotateby(y=40, x=15)
+        self.sc.camera.transform.rotateby(y=40, x=15)
         before = self.seen([3.0, 2.0, 5.0])
-        self.sc.camrotateby(x=12)
+        self.sc.camera.transform.rotateby(x=12)
         after = self.seen([3.0, 2.0, 5.0])
         want = orient.spin([[c] for c in before], [orient.plane(1, 2, 12)])
         for a, b in zip(after, want):
             self.assertAlmostEqual(a, b[0], places=9)
 
     def test_world_turn_rotates_the_scene_frame(self):
-        self.sc.camrotateby(y=40, x=15)
+        self.sc.camera.transform.rotateby(y=40, x=15)
         before = self.held()
-        self.sc.camrotateby(x=12, local=False)
+        self.sc.camera.transform.rotateby(x=12, local=False)
         self.assertLess(gap(self.held(), orient.multiply(before, step(1, 2, 12, 3))), 1e-9)
 
     def test_yaw_matches_the_old_outermost_angle(self):
         other = make_scene()
-        other.camyrotation = 25
-        self.sc.camrotateby(y=25)
+        other.camera.transform.yrotation = 25
+        self.sc.camera.transform.rotateby(y=25)
         self.assertLess(gap(self.held(), self.held(other)), 1e-12)
 
     def test_pitch_after_yaw_is_local(self):
         old = make_scene()
-        old.camyrotation = 90
-        old.camxrotation += 30
-        self.sc.camrotateby(y=90)
-        self.sc.camrotateby(x=30)
+        old.camera.transform.yrotation = 90
+        old.camera.transform.xrotation += 30
+        self.sc.camera.transform.rotateby(y=90)
+        self.sc.camera.transform.rotateby(x=30)
         self.assertGreater(gap(self.held(), self.held(old)), 0.1)
         want = orient.multiply(step(1, 2, 30, 3), step(2, 0, 90, 3))
         self.assertLess(gap(self.held(), want), 1e-9)
@@ -227,58 +227,58 @@ class CameraTests(unittest.TestCase):
         want = orient.identity(3)
         for _ in range(400):
             dx, dy = rng.uniform(-3, 3), rng.uniform(-3, 3)
-            self.sc.camrotateby(y=dx, x=dy)
+            self.sc.camera.transform.rotateby(y=dx, x=dy)
             delta = orient.multiply(step(2, 0, dx, 3), step(1, 2, dy, 3))
             want = orient.multiply(delta, want)
         self.assertLess(gap(self.held(), want), 1e-9)
 
     def test_roll_alone_keeps_the_view_unprojected(self):
         flat = make_scene()
-        flat.camrotateby(z=15)
-        self.assertEqual(flat._camturn, {})
-        self.assertAlmostEqual(flat.camrotation, 15.0)
+        flat.camera.transform.rotateby(z=15)
+        self.assertEqual(flat.camera.transform._turns, {})
+        self.assertAlmostEqual(flat.camera.transform.rotation, 15.0)
         self.assertFalse(flat.projected())
 
     def test_properties_follow_the_result(self):
-        self.sc.camrotateby(y=30)
-        self.assertAlmostEqual(self.sc.camyrotation, 30.0)
-        self.sc.camrotateby(x=20)
-        self.assertGreater(self.sc.camxrotation, 0)
+        self.sc.camera.transform.rotateby(y=30)
+        self.assertAlmostEqual(self.sc.camera.transform.yrotation, 30.0)
+        self.sc.camera.transform.rotateby(x=20)
+        self.assertGreater(self.sc.camera.transform.xrotation, 0)
 
     def test_camturnby_takes_any_plane(self):
         sc = make_scene(4)
-        sc.camturnby('x', 'w', 30)
-        sc.camturnby('x', 'w', 15)
-        self.assertLess(gap(orient.build(sc._planes(), 4), step(0, 3, 45, 4)), 1e-9)
-        self.assertEqual(set(sc._camturn), {(3, 0)})
+        sc.camera.transform.turnby('x', 'w', 30)
+        sc.camera.transform.turnby('x', 'w', 15)
+        self.assertLess(gap(orient.build(sc.camera.transform.spun(), 4), step(0, 3, 45, 4)), 1e-9)
+        self.assertEqual(set(sc.camera.transform._turns), {(3, 0)})
 
     def test_four_axes_local(self):
         sc = make_scene(4)
-        sc.camturnby('x', 'w', 30)
-        sc.camrotateby(x=10)
+        sc.camera.transform.turnby('x', 'w', 30)
+        sc.camera.transform.rotateby(x=10)
         want = orient.multiply(step(1, 2, 10, 4), step(0, 3, 30, 4))
-        self.assertLess(gap(orient.build(sc._planes(), 4), want), 1e-9)
+        self.assertLess(gap(orient.build(sc.camera.transform.spun(), 4), want), 1e-9)
 
     def test_bad_planes_are_refused(self):
         with self.assertRaises(ValueError):
-            self.sc.camturnby('x', 'x', 5)
+            self.sc.camera.transform.turnby('x', 'x', 5)
         with self.assertRaises(ValueError):
-            self.sc.camturnby('x', 'w', 5)
+            self.sc.camera.transform.turnby('x', 'w', 5)
 
     def test_camera_events_fire(self):
         seen = []
-        self.sc.oncam(lambda att, old=None: seen.append(att))
-        self.sc.camrotateby(x=10, y=5, z=3)
+        self.sc.camera.transform.onchange(lambda att, old=None: seen.append(att))
+        self.sc.camera.transform.rotateby(x=10, y=5, z=3)
         self.assertTrue({'xrotation', 'yrotation', 'rotation'} <= set(seen))
 
     def test_still_renders(self):
         sc = make_scene()
-        sc.camx, sc.camy = -30, 10
-        sc.perspective = 40
+        sc.camera.transform.x, sc.camera.transform.y = -30, 10
+        sc.camera.lens.perspective = 40
         sc.obj().create('XXXX\nXXXX', 28, 8, z=2)
         flat = shown(sc)
-        sc.camrotateby(y=20, x=10)
-        sc.camrotateby(z=15)
+        sc.camera.transform.rotateby(y=20, x=10)
+        sc.camera.transform.rotateby(z=15)
         turned = shown(sc)
         self.assertTrue(flat)
         self.assertTrue(turned)

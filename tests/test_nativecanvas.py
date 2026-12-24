@@ -18,9 +18,9 @@ TEXTS = [
 
 def build(native):
     sc = scene_mod.Scene()
-    sc.termx, sc.termy, sc.dimx, sc.dimy = 100, 40, 100, 40
-    sc.camx, sc.camy = -50, 20
-    sc.gravity = (0, 0)
+    sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height = 100, 40, 100, 40
+    sc.camera.transform.x, sc.camera.transform.y = -50, 20
+    sc.physics.gravity = (0, 0)
     sc.compositor.native = native
     return sc
 
@@ -48,7 +48,7 @@ class CanvasParityTests(unittest.TestCase):
             if flip_every:
                 pair[0][0].compositor.native = (frame // flip_every) % 2 == 0
             for sc, objs, ghost, rng in pair:
-                sc.camx += rng.choice([-2, -1, 0, 1, 2])
+                sc.camera.transform.x += rng.choice([-2, -1, 0, 1, 2])
                 for o in rng.sample(objs, 6):
                     o.transform.x += rng.choice([-3, -1, 1, 3])
                     o.transform.y += rng.choice([-1, 0, 1])
@@ -119,8 +119,8 @@ class CanvasParityTests(unittest.TestCase):
             for frame in range(45):
                 outputs = []
                 for sc, objs, rng in pair:
-                    sc.camx += rng.choice([-1, 0, 1])
-                    sc.camy += rng.choice([0, 0, 1])
+                    sc.camera.transform.x += rng.choice([-1, 0, 1])
+                    sc.camera.transform.y += rng.choice([0, 0, 1])
                     for o in rng.sample(objs, 4):
                         name, make = rng.choice(props)
                         setattr(o.transform, name, make(rng))
@@ -145,7 +145,7 @@ class CanvasParityTests(unittest.TestCase):
             for frame in range(40):
                 outputs = []
                 for sc, objs, lamp, rng in pair:
-                    sc.camx += rng.choice([-1, 1])
+                    sc.camera.transform.x += rng.choice([-1, 1])
                     if frame % 9 == 3:
                         lamp.light.on = not lamp.light.on
                     if frame % 13 == 6:
@@ -165,7 +165,7 @@ class CanvasParityTests(unittest.TestCase):
             pair.append((sc, objs, rng))
         for _ in range(6):
             for sc, objs, rng in pair:
-                sc.camx += 1
+                sc.camera.transform.x += 1
                 objs[0].transform.x += 1
                 sc.render()
                 sc.tick(True)
@@ -175,7 +175,7 @@ class CanvasParityTests(unittest.TestCase):
         for frame in range(frames):
             outputs = []
             for sc, objs, rng in pair:
-                sc.camx += 1
+                sc.camera.transform.x += 1
                 if mutate is not None:
                     mutate(sc, objs, frame)
                 outputs.append(sc.render())
@@ -203,7 +203,7 @@ class CanvasParityTests(unittest.TestCase):
         for frame in range(24):
             outputs = []
             for sc, objs, lamp in pair:
-                sc.camx += 1
+                sc.camera.transform.x += 1
                 objs[2].transform.x += 1
                 if frame in (8, 9):
                     lamp.light.on = True
@@ -243,7 +243,7 @@ class CanvasParityTests(unittest.TestCase):
         self.assertIsNotNone(comp._canvas)
         self.assertTrue(comp._front_native)
         comp.native = False
-        sc.camx += 1
+        sc.camera.transform.x += 1
         sc.tick(True)
         sc.render()
         self.assertFalse(comp._front_native)
@@ -301,7 +301,7 @@ class CanvasParityTests(unittest.TestCase):
                 if flag is not None and frame % 25 == 20:
                     flag["on"] = not flag["on"]
                 if rng.random() < 0.7:
-                    sc.camx += rng.choice([-1, 1])
+                    sc.camera.transform.x += rng.choice([-1, 1])
                 outputs.append(sc.render())
                 sc.tick(True)
             self.assertEqual(outputs[0], outputs[1], "seed %d frame %d" % (seed, frame))

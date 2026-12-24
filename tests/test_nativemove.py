@@ -35,9 +35,9 @@ class Spy:
 def build(seed, native, count):
     rng = random.Random(seed)
     sc = scene_mod.Scene()
-    sc.termx, sc.termy, sc.dimx, sc.dimy = 100, 40, 100, 40
-    sc.camx, sc.camy = -50, 20
-    sc.gravity = (0, 0)
+    sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height = 100, 40, 100, 40
+    sc.camera.transform.x, sc.camera.transform.y = -50, 20
+    sc.physics.gravity = (0, 0)
     sc.compositor.native = native
     objs = []
     for _ in range(count):
@@ -72,9 +72,9 @@ def mutate(sc, objs, rng, frame):
             t.renderspaces = not t.renderspaces
     roll = rng.random()
     if roll < 0.1:
-        sc.camx += rng.choice([-1, 1])
+        sc.camera.transform.x += rng.choice([-1, 1])
     elif roll < 0.13:
-        sc.camy += rng.choice([-1, 1])
+        sc.camera.transform.y += rng.choice([-1, 1])
     elif roll < 0.16:
         sc.bgcolor = rng.choice([(0, 0, 0), (16, 32, 48), (250, 250, 250)])
     elif roll < 0.19:

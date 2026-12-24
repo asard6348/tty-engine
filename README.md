@@ -238,7 +238,7 @@ The frame rate is controlled per scene through `scene.framerate` (60 by default,
 - The origin `(0, 0)` is the **top-left** corner of the view.
 - `x` grows to the **right**.
 - `y` grows **upward**, so anything visible on screen below the origin has a negative `y`.
-- The camera (`scene.camx`, `scene.camy`) is the world position of the top-left corner of the view.
+- The camera (`scene.camera.transform.x`, `scene.camera.transform.y`) is the world position of the top-left corner of the view.
 
 ```python
 scene.obj().create('top-left corner', 0, 0)
@@ -296,7 +296,7 @@ A handle may define any of `start`, `update` and `final`. Each one receives only
 | `sound` | Shortcut for `session.sound`. |
 | `simulation` | The `Simulation`, for creating more sessions and worlds. |
 
-A world's `scene.canvas` and `scene.view` (also available as `scene.termx`, `scene.termy`, `scene.dimx`, `scene.dimy`, `scene.dimxoffset` and `scene.dimyoffset`) are filled in as soon as the world is created, using the terminal size, the session's `region` and the world's own `region`, so `start` and any code that runs before `session.run()` already sees the real values. They keep following the terminal while the session runs, unless `autoterm` or `autodim` is turned off. See [Regions](#regions).
+A world's `scene.canvas` and `scene.view` (also available as `scene.canvas.width`, `scene.canvas.height`, `scene.view.width`, `scene.view.height`, `scene.view.x` and `(-scene.view.y)`) are filled in as soon as the world is created, using the terminal size, the session's `region` and the world's own `region`, so `start` and any code that runs before `session.run()` already sees the real values. They keep following the terminal while the session runs, unless `autoterm` or `autodim` is turned off. See [Regions](#regions).
 
 ```python
 class main:
@@ -412,7 +412,7 @@ inp.mouse                                  # current mouse position
 
 Key names include letters, digits, `up`, `down`, `left`, `right`, `space`, `esc`, `enter`, `tab`, `backspace` and `shift`.
 
-Callbacks can be removed again with `offpress`, `offrelease`, `offkey`, `offmouse` and `stop_all`.
+Callbacks can be removed again with `offpress`, `offrelease`, `off(handle)` and `offall`.
 
 Mouse state is also available directly: `inp.mouse` is the current position, `inp.mouseheld(button)` tells whether a button is down (`0` left, `1` middle, `2` right) and `inp.wheel` is the last wheel step (`1` up, `-1` down, `0` none). `onmouse('move', ...)` fires for motion with or without a button held.
 
@@ -437,7 +437,7 @@ Backends with real key events repeat a held key's `onpress` callbacks the way a 
 Giving an object any physics setting makes it a physics body. By default bodies are `dynamic` (they move) and `solid` (they block other solids).
 
 ```python
-scene.gravity = (0, -1)                     # (x, y) acceleration for the whole scene
+scene.physics.gravity = (0, -1)                     # (x, y) acceleration for the whole scene
 
 ball  = scene.obj().create('O', 10, 0, bounciness=0.8)
 floor = scene.obj().create('#' * 40, 0, -10, dynamic=False)   # immovable
@@ -451,16 +451,16 @@ floor = scene.obj().create('#' * 40, 0, -10, dynamic=False)   # immovable
 | `phantom` | Lets other bodies pass through, while still reporting overlaps. |
 | `bounciness`, `friction` | Surface behavior on contact. |
 | `mass` | Defaults to the number of visible characters. |
-| `precision` | The largest distance, in cells, a body moves per sub-step while checking for collisions. Defaults to `scene.precision` (`0.5`). Free space is crossed in one jump, so it only costs time near obstacles. |
+| `precision` | The largest distance, in cells, a body moves per sub-step while checking for collisions. Defaults to `scene.physics.precision` (`0.5`). Free space is crossed in one jump, so it only costs time near obstacles. |
 | `rprecision` | How coarsely a rotating body is tested for collisions, in degrees per piece. Automatic by default: a piece moves the outermost cell by at most `precision` cells, and never less than `3` degrees. Assign a number (for example `rprecision=3`) to pin it, or `None` to return to automatic. |
 | `gravity` | An `(x, y)` pair that overrides the scene's gravity for this object. |
 | `drag` | Overrides the scene's drag for this object. |
-| `bouncethreshold` | Impact speed below which a collision does not bounce. Defaults to `scene.bouncethreshold` (`0.25`); set it to `0` to let shallow impacts bounce. When two bodies disagree, the lower value wins. |
+| `bouncethreshold` | Impact speed below which a collision does not bounce. Defaults to `scene.physics.bouncethreshold` (`0.25`); set it to `0` to let shallow impacts bounce. When two bodies disagree, the lower value wins. |
 
-**Trading smooth spin for speed.** Every rotation step re-rasterizes the shape, which is most of the cost of a scene full of spinning bodies. `scene.rotation_quantum` (degrees, default `0` = off) makes spinning bodies accumulate their rotation and commit it in multiples of that angle. Frames that would turn less than one step skip the rotation work, and the rotation cache hits more often. The rotation never drifts: it stays within one quantum of the exact value.
+**Trading smooth spin for speed.** Every rotation step re-rasterizes the shape, which is most of the cost of a scene full of spinning bodies. `scene.physics.rotationstep` (degrees, default `0` = off) makes spinning bodies accumulate their rotation and commit it in multiples of that angle. Frames that would turn less than one step skip the rotation work, and the rotation cache hits more often. The rotation never drifts: it stays within one quantum of the exact value.
 
 ```python
-scene.rotation_quantum = 3   # spin in 3-degree steps; 0 restores exact rotation
+scene.physics.rotationstep = 3   # spin in 3-degree steps; 0 restores exact rotation
 ```
 
 Pick a value of a few degrees or less, since the terminal grid cannot show finer turns anyway. It only affects bodies that spin through `avel`, and results stay identical with and without the native core.
@@ -535,37 +535,37 @@ dx, dy = ball.transform.forward(1, angle=heading)
 <details>
 <summary><b>Multi-dimensional geometry</b></summary>
 
-Every plane-only helper on `transform` has a `_nd` variant that works over all the axes of the scene (`scene.axes`), for flat objects and for objects with a `sprite`, turned or not. Points are tuples `(x, y, z, w, ...)`; a point with fewer values than the scene has axes lands in the object's own layer for the missing ones.
+Every plane-only helper on `transform` has a counterpart of the same name under `transform.volume` that works over all the axes of the scene (`scene.axes`), for flat objects and for objects with a `sprite`, turned or not. Points are tuples `(x, y, z, w, ...)`; a point with fewer values than the scene has axes lands in the object's own layer for the missing ones.
 
 | Plane | Every axis | Returns |
 |-------|------------|---------|
-| `cells(mode)` | `cells_nd(mode)` | set of `(x, y, z, ...)` cells |
-| `collides(objs, mode)` | `collides_nd(objs, mode)` | `{object: overlapping cells}` |
-| `normal(other)` | `normal_nd(other)` | unit vector pointing out of `other`, or `None` |
-| `tolocal(pixels)`, `toworld(pixels)` | `tolocal_nd(points)`, `toworld_nd(points)` | sets of points |
-| `worldcells()`, `world_to_rtext_all(x, y)`, `rtext_to_world(c, r)` | `worldcells_nd()`, `world_to_rtext_nd(point)`, `rtext_to_world_nd(coord)` | world cells, sprite coordinates `(c, r, *layers)` |
-| `extent(local)` | `extent_nd(local)` | `(centre, half sizes)` |
-| `xlen()`, `ylen()` | `lens_nd()` | length along every axis |
-| `pivot(local)` | `pivot_nd(local)` | the point the object turns about |
-| `forward(move, offset, angle)` | `forward_nd(move, offset, angle, turns)` | step along the heading |
-| `point(tx, ty)`, `aim(obj)` | `point_nd(*target)`, `aim_nd(obj)` | unit direction vector |
-| `approaching(normal)`, `bounce(normal)` | `approaching_nd(normal, heading)`, `bounce_nd(normal, heading, incoming_only)` | `bool`, reflected heading |
-| `cut(x, y, r, shape)`, `cutpoints(...)` | `cut_nd(point, r, shape)`, `cutpoints_nd(points, r, shape)` | `True` when cells were removed |
-| `split()`, `split_at(walls)` | `split_nd()`, `split_at_nd(walls)` | splits into connected pieces |
+| `cells(mode)` | `volume.cells(mode)` | set of `(x, y, z, ...)` cells |
+| `collides(objs, mode)` | `volume.collides(objs, mode)` | `{object: overlapping cells}` |
+| `normal(other)` | `volume.normal(other)` | unit vector pointing out of `other`, or `None` |
+| `tolocal(pixels)`, `toworld(pixels)` | `volume.tolocal(points)`, `volume.toworld(points)` | sets of points |
+| `worldcells()`, `world_to_rtext_all(x, y)`, `rtext_to_world(c, r)` | `volume.worldcells()`, `volume.world_to_rtext(point)`, `volume.rtext_to_world(coord)` | world cells, sprite coordinates `(c, r, *layers)` |
+| `extent(local)` | `volume.extent(local)` | `(centre, half sizes)` |
+| `xlen()`, `ylen()` | `volume.size()` | length along every axis |
+| `pivot(local)` | `volume.pivot(local)` | the point the object turns about |
+| `forward(move, offset, angle)` | `volume.forward(move, offset, angle, turns)` | step along the heading |
+| `point(tx, ty)`, `aim(obj)` | `volume.point(*target)`, `volume.aim(obj)` | unit direction vector |
+| `approaching(normal)`, `bounce(normal)` | `volume.approaching(normal, heading)`, `volume.bounce(normal, heading, incoming_only)` | `bool`, reflected heading |
+| `cut(x, y, r, shape)`, `cutpoints(...)` | `volume.cut(point, r, shape)`, `volume.cutpoints(points, r, shape)` | `True` when cells were removed |
+| `split()`, `split_at(walls)` | `volume.split()`, `volume.split_at(walls)` | splits into connected pieces |
 
-In N dimensions a heading is a unit vector instead of an angle. `heading_nd()` is the direction the object faces: its `rotation` about `z` followed by its `turns`. Vectors are in world units (a row or a layer step is 1, a column is `aspect`), so `forward_nd`, `point_nd`, `normal_nd` and `bounce_nd` can be combined directly.
+In N dimensions a heading is a unit vector instead of an angle. `volume.heading()` is the direction the object faces: its `rotation` about `z` followed by its `turns`. Vectors are in world units (a row or a layer step is 1, a column is `aspect`), so `volume.forward`, `volume.point`, `volume.normal` and `volume.bounce` can be combined directly.
 
 ```python
-heading = ball.transform.heading_nd()
-hit = ball.transform.normal_nd(wall)
-if hit is not None and ball.transform.approaching_nd(hit, heading):
-    heading = ball.transform.bounce_nd(hit, heading)
+heading = ball.transform.volume.heading()
+hit = ball.transform.volume.normal(wall)
+if hit is not None and ball.transform.volume.approaching(hit, heading):
+    heading = ball.transform.volume.bounce(hit, heading)
 
-dx, dy, dz = ship.transform.forward_nd(2)
-direction = ship.transform.aim_nd(target)
+dx, dy, dz = ship.transform.volume.forward(2)
+direction = ship.transform.volume.aim(target)
 
-block.transform.cut_nd((10, 4, 2), r=3)
-block.transform.split_nd()
+block.transform.volume.cut((10, 4, 2), r=3)
+block.transform.volume.split()
 ```
 
 `shape` is `'sphere'` (default), `'cube'` or `'diamond'`, with `r` in world units. Cutting and splitting a sprite object keep every remaining cell where it was, whether or not the object is rotated or turned; pieces keep the velocity along every axis. Flat objects without a sprite are cut and split exactly like `cut` and `split` do. Sprite coordinates are the `(column, row, layer, ...)` keys of `sprite.cells`.
@@ -630,27 +630,27 @@ figure.ragdoll()                         # releases every joint; figure.ragdoll(
 <summary><b>Camera</b></summary>
 
 ```python
-scene.camx = 40                       # move the view
-scene.follow(hero)                    # center the view on an object
-scene.follow(hero, smooth=8)          # ease toward it instead of snapping
-scene.follow(hero, offset=(0, 3))     # keep the target slightly off-center
+scene.camera.transform.x = 40                       # move the view
+scene.camera.follow(hero)                    # center the view on an object
+scene.camera.follow(hero, smooth=8)          # ease toward it instead of snapping
+scene.camera.follow(hero, offset=(0, 3))     # keep the target slightly off-center
 ```
 
-Call `follow()` from `final` so the camera sees the object's position after physics. `scene.camrotation` rotates the view.
+Call `follow()` from `final` so the camera sees the object's position after physics. `scene.camera.transform.rotation` rotates the view.
 
-`scene.camxrotation`, `scene.camyrotation` and `scene.camrotation` set the view's angles about each axis. To turn the camera about its own axes instead, so that a drag pitches and yaws it whichever way it already faces, add to the rotation with `camrotateby`:
+`scene.camera.transform.xrotation`, `scene.camera.transform.yrotation` and `scene.camera.transform.rotation` set the view's angles about each axis. To turn the camera about its own axes instead, so that a drag pitches and yaws it whichever way it already faces, add to the rotation with `camrotateby`:
 
 ```python
-scene.camrotateby(y=dx, x=dy)               # yaw and pitch about the camera's own axes
-scene.camrotateby(z=roll)                   # roll
-scene.camrotateby(x=10, local=False)        # about the fixed scene x axis instead
-scene.camturnby('x', 'w', 5)                # any plane of the scene's axes
+scene.camera.transform.rotateby(y=dx, x=dy)               # yaw and pitch about the camera's own axes
+scene.camera.transform.rotateby(z=roll)                   # roll
+scene.camera.transform.rotateby(x=10, local=False)        # about the fixed scene x axis instead
+scene.camera.transform.turnby('x', 'w', 5)                # any plane of the scene's axes
 
 ship.transform.rotateby(x=2)                # objects take the same calls, about their own axes
 ship.transform.turnby('x', 'w', 5, local=False)
 ```
 
-Positive angles have the sense of the matching property (`camxrotation += 10` and `camrotateby(x=10)` turn the same way). The result is stored back in the normal angle properties, so `xrotation`, `turns`, `camxrotation` and `camturns` can still be read and set afterwards, and a roll-only call never switches the scene to projected rendering.
+Positive angles have the sense of the matching property (`xrotation += 10` and `rotateby(x=10)` turn the same way). The result is stored back in the normal angle properties, so `xrotation`, `turns`, the camera transform's own `turns` can still be read and set afterwards, and a roll-only call never switches the scene to projected rendering.
 
 </details>
 
@@ -665,7 +665,7 @@ ship = scene.obj().create('^', 5, -3, w=4)     # create() takes the extra axes b
 ship.transform.w += 1
 ship.transform.pos                              # (x, y, z, w)
 ship.physics.wvel = 2                           # velocity along an extra axis (zvel, wvel, ...)
-scene.cam                                       # the camera as a vector over the same axes
+scene.camera.transform.pos                                       # the camera as a vector over the same axes
 ```
 
 A gravity tuple may have one value per extra axis. An object with a sprite occupies a layer of cells on every extra axis, not just one. Build one from strings with `session.styler.sprite(layers, axes=None, step=1, spaces=False)`: a list of strings stacks along `z`, a list of lists along `z` and `w`, and so on. `axes` and `step` choose the axes and their spacing.
@@ -678,21 +678,21 @@ scene.obj().create('HUD', 0, 0, projected=False)   # stays flat whatever the cam
 
 Without a projecting camera a sprite shows its flattened footprint, so sprites are safe in scenes that never rotate the camera.
 
-**Camera.** `scene.camxrotation`, `camyrotation` and `camzrotation` (the older `camrotation`) rotate the view about each axis, `scene.camturn('x', 'w', degrees)` rotates in any plane of the axes, and `scene.perspective` is the eye distance in front of the camera (`0` keeps the view orthographic). Once any rotation other than `camzrotation`, or a perspective, is set, every object is placed in the scene's axes, rotated, projected and drawn through a depth buffer. Otherwise rendering is unchanged. Objects rotate the same way through `xrotation`, `yrotation`, `zrotation` and `turn('x', 'w', degrees)`; see the Camera section above for the relative `rotateby` and `turnby`.
+**Camera.** `scene.camera.transform.xrotation`, `yrotation` and `zrotation` (same as `rotation`) rotate the view about each axis, `scene.camera.transform.turn('x', 'w', degrees)` rotates in any plane of the axes, and `scene.camera.lens.perspective` is the eye distance in front of the camera (`0` keeps the view orthographic). Once any rotation other than `camzrotation`, or a perspective, is set, every object is placed in the scene's axes, rotated, projected and drawn through a depth buffer. Otherwise rendering is unchanged. Objects rotate the same way through `xrotation`, `yrotation`, `zrotation` and `turn('x', 'w', degrees)`; see the Camera section above for the relative `rotateby` and `turnby`.
 
 ```python
-scene.camyrotation = 30
-scene.perspective = 60       # eye distance, in cells
-scene.nearclip = 4           # with perspective on, do not draw cells closer to the eye than this
-scene.renderdistance = 120   # do not draw objects farther from the camera point
-scene.fog = 100              # colour and background blend toward fogcolor between fogstart and fog
-scene.fogstart = 40
-scene.fogcolor = (10, 10, 40)    # default: the scene background
+scene.camera.transform.yrotation = 30
+scene.camera.lens.perspective = 60       # eye distance, in cells
+scene.camera.lens.near = 4           # with perspective on, do not draw cells closer to the eye than this
+scene.camera.lens.far = 120   # do not draw objects farther from the camera point
+scene.fog.distance = 100              # colour and background blend toward fog.color between fog.start and fog.distance
+scene.fog.start = 40
+scene.fog.color = (10, 10, 40)    # default: the scene background
 ```
 
-`nearclip` hides the parts of an object that are inside or right in front of the eye, which would otherwise be magnified so much that they smear over the screen. Distance for `renderdistance` and fog is measured from the camera point in every axis. These settings are per scene; share them with `share_var` if other clients need them.
+`lens.near` hides the parts of an object that are inside or right in front of the eye, which would otherwise be magnified so much that they smear over the screen. Distance for `lens.far` and fog is measured from the camera point in every axis. These settings are per scene; share them with `share_var` if other clients need them.
 
-**Collisions along an extra axis.** `scene.solidaxes = ('w',)` makes those axes part of collisions (empty by default, so nothing changes). Bodies then collide only where they overlap on every solid axis, each cell being one unit thick, and their cells also meet in `x` and `y`. Velocity and gravity along a solid axis are swept with collisions, fire `ontouch` and rebound with `bounciness` and mass. Since `z` is also the automatic draw order, give objects explicit `z` values before making it solid. Scenes with solid axes use the Python physics path.
+**Collisions along an extra axis.** `scene.physics.solidaxes = ('w',)` makes those axes part of collisions (empty by default, so nothing changes). Bodies then collide only where they overlap on every solid axis, each cell being one unit thick, and their cells also meet in `x` and `y`. Velocity and gravity along a solid axis are swept with collisions, fire `ontouch` and rebound with `bounciness` and mass. Since `z` is also the automatic draw order, give objects explicit `z` values before making it solid. Scenes with solid axes use the Python physics path.
 
 **Building sprites.**
 
@@ -882,7 +882,7 @@ start(progress, region=region.inline(2), clearonstop=False)
 
 Outside the whole-terminal case the engine does not use the alternate screen, and when the session stops the cursor returns to where it was before.
 
-The older names keep working: `termxoffset`, `termyoffset`, `termwidth` and `termheight` read and write the parts of `session.region`, and `scene.termx`, `scene.termy`, `scene.dimx`, `scene.dimy`, `scene.dimxoffset` and `scene.dimyoffset` are the numbers behind `scene.canvas` and `scene.view` (`dimyoffset` is the negative of the view's `y`).
+The visible window is `scene.view` (`x`, `y`, `width`, `height`, with `y` counting down from the top) and the space it sits in is `scene.canvas` (`width`, `height`). Both report changes through `onchange`.
 
 </details>
 
@@ -920,7 +920,7 @@ sync.attach(session)                 # pump the network inside the frame loop
 | --- | --- |
 | `session` | `bgcolor`, `fgcolor`, `pause`, `pausephysics`, `pauserendering` and its worlds |
 | `world` | `layer`, `pause`, `pausephysics`, `pauserendering` and its scene |
-| `scene` | `gravity`, `drag`, `precision`, `bouncethreshold`, `aspect`, `ambient` and its objects |
+| `scene` | `physics.gravity`, `physics.drag`, `physics.precision`, `physics.bouncethreshold`, `aspect`, `ambient` and its objects |
 | `obj` | every setting of every component it has (`transform`, `physics`, `joint`, `light`, `force`, `pen`), plus plain attributes you name |
 | `(obj, 'x', 'y')` | just those variables |
 
@@ -1013,7 +1013,7 @@ start(main)
 from ttyengine import start
 
 def main(scene, session):
-    scene.gravity = (0, -1)
+    scene.physics.gravity = (0, -1)
     scene.obj().create('O', 20, -1, bounciness=0.8)
     scene.obj().create('#' * 60, 0, -15, dynamic=False)
     session.inp.onpress('x', lambda: setattr(session, 'running', False))
@@ -1105,7 +1105,7 @@ class main:
         self.hero.transform.x += (1 if held('right') else 0) - (1 if held('left') else 0)
 
     def final(self, scene):
-        scene.follow(self.hero, smooth=6)
+        scene.camera.follow(self.hero, smooth=6)
 
 start(main)
 ```
@@ -1130,7 +1130,7 @@ Settings are passed to `start()`, `Session()` or `run()`, and are stored as attr
 | `optimize` | `True` | Switch the terminal into the modes the engine needs (raw input, hidden cursor, no line wrapping, synchronized output). |
 | `pausephysics` | `False` | Stop physics for every world. |
 | `pauserendering` | `False` | Stop drawing for every world. |
-| `region` | `None` | The part of the terminal the engine draws in: a `ttyengine.region` preset, `(x, y, width, height)`, a dict such as `{"top": 1, "bottom": 1}`, or `None` for the whole terminal. See [Regions](#regions). `termxoffset`, `termyoffset`, `termwidth` and `termheight` are older names for its four parts. |
+| `region` | `None` | The part of the terminal the engine draws in: a `ttyengine.region` preset, `(x, y, width, height)`, a dict such as `{"top": 1, "bottom": 1}`, or `None` for the whole terminal. See [Regions](#regions). |
 | `autoterm` | `True` | Keep each scene's canvas size in sync with the region. The size is applied when a world is created and again every frame. |
 | `autodim` | `True` | Keep each scene's view in sync with its canvas, or with the world's own `region` when it has one. It is applied when a world is created and again every frame. |
 | `autobg` | `True` | Fill the background automatically. |
@@ -1213,7 +1213,7 @@ Positions, velocities and the camera can be `decimal.Decimal` values. The engine
 from decimal import Decimal
 
 obj = scene.obj().create('##', Decimal('1.5'), Decimal('2.25'), xvel=Decimal('0.1'))
-scene.camx = Decimal('0.5')
+scene.camera.transform.x = Decimal('0.5')
 ```
 
 Trigonometry and square roots still go through floats, and their results are converted back with `repr`. The first `Dec` created in a process switches the native core off for the whole process, because the core works in `f64`; frame rate is then that of the pure Python path. Programs that never use Decimal are unaffected and pay no cost.

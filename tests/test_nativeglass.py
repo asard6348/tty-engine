@@ -33,9 +33,9 @@ def sheer(sc, rng, x, y):
 def build(seed, native):
     rng = random.Random(seed)
     sc = scene_mod.Scene()
-    sc.termx, sc.termy, sc.dimx, sc.dimy = 100, 40, 100, 40
-    sc.camx, sc.camy = -50, 20
-    sc.gravity = (0, 0)
+    sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height = 100, 40, 100, 40
+    sc.camera.transform.x, sc.camera.transform.y = -50, 20
+    sc.physics.gravity = (0, 0)
     sc.compositor.native = native
     if rng.random() < 0.5:
         sc.bgcolor = rng.choice([(16, 32, 48), (255, 255, 255), (90, 0, 0)])
@@ -71,7 +71,7 @@ def mutate(sc, objs, rng, frame):
                 t.show = not t.show
     roll = rng.random()
     if roll < 0.08:
-        sc.camx += rng.choice([-1, 1])
+        sc.camera.transform.x += rng.choice([-1, 1])
     elif roll < 0.11:
         sc.bgcolor = rng.choice([(0, 0, 0), (16, 32, 48), (250, 250, 250), (90, 0, 0)])
     elif roll < 0.14:
@@ -110,8 +110,8 @@ class NativeGlassTests(unittest.TestCase):
         found = []
         for native in (True, False):
             sc = scene_mod.Scene()
-            sc.termx, sc.termy, sc.dimx, sc.dimy = 100, 40, 100, 40
-            sc.camx, sc.camy, sc.gravity = -50, 20, (0, 0)
+            sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height = 100, 40, 100, 40
+            sc.camera.transform.x, sc.camera.transform.y, sc.physics.gravity = -50, 20, (0, 0)
             sc.compositor.native = native
             found.append(script(sc))
             if native:
@@ -144,7 +144,8 @@ class NativeGlassTests(unittest.TestCase):
     def test_glass_clipped_at_every_edge(self):
         for view in ((100, 40, 0, 0), (60, 20, 7, -3)):
             def script(sc):
-                sc.dimx, sc.dimy, sc.dimxoffset, sc.dimyoffset = view
+                sc.view.width, sc.view.height, sc.view.x = view[:3]
+                sc.view.y = -view[3]
                 sheet = "\n".join(["#@#@#@#@#@"] * 6)
                 glass = [sc.obj().create(sheet, 0, 0, dynamic=False, solid=False, alpha=0.5, bg=(40, 80, 160))
                          for _ in range(4)]

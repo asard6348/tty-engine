@@ -297,8 +297,8 @@ class SyncTests(unittest.TestCase):
             self.assertTrue(twin._remote)
             ball.transform.x = 9
             ball.transform.fg = (1, 2, 3)
-            a.gravity = (0, -2)
-            self.assertTrue(pump(self.syncs, lambda: twin.transform.x == 9 and b.gravity == (0, -2)))
+            a.physics.gravity = (0, -2)
+            self.assertTrue(pump(self.syncs, lambda: twin.transform.x == 9 and b.physics.gravity == (0, -2)))
             self.assertEqual(twin.transform.fg, (1, 2, 3))
             mine = b.obj().create("Z", 1, 1)
             self.assertTrue(pump(self.syncs, lambda: len(a.objs) == 2))
@@ -336,13 +336,13 @@ class SyncTests(unittest.TestCase):
         host, guest, hs, gs = self.pair()
         a, b = engine_scene.Scene(), engine_scene.Scene()
         a.axes = 4
-        a.solidaxes = ("w",)
+        a.physics.solidaxes = ("w",)
         hs.share(a, "arena")
         gs.share(b, "arena")
         sp = Styler.sprite(["ab", "cd"], axes="w", step=2)
         ball = a.obj().create(None, 1, 2, sprite=sp, projected=False)
         self.connect(host, guest)
-        self.assertTrue(pump(self.syncs, lambda: len(b.objs) == 1 and b.solidaxes == ("w",)))
+        self.assertTrue(pump(self.syncs, lambda: len(b.objs) == 1 and b.physics.solidaxes == ("w",)))
         twin = b.objs[0].transform
         self.assertEqual(twin.sprite.spec, sp.spec)
         self.assertFalse(twin.projected)
@@ -370,16 +370,16 @@ class SyncTests(unittest.TestCase):
         host, guest, hs, gs = self.pair()
         a, b = engine_scene.Scene(), engine_scene.Scene()
         a.axes = b.axes = 4
-        names = ("camxrotation", "camyrotation", "perspective", "camturns")
-        hs.share_var(a, *names, name="camera")
-        gs.share_var(b, *names, name="camera")
+        names = ("transform.turns", "lens.perspective")
+        hs.share_var(a.camera, *names, name="camera")
+        gs.share_var(b.camera, *names, name="camera")
         self.connect(host, guest)
-        a.camyrotation = 25
-        a.perspective = 12
-        a.camturn("x", "w", 40)
-        self.assertTrue(pump(self.syncs, lambda: b.camyrotation == 25 and b.perspective == 12 and b.camturn("x", "w") == 40))
-        a.camturn("x", "w", 0)
-        self.assertTrue(pump(self.syncs, lambda: b.camturn("x", "w") == 0))
+        a.camera.transform.yrotation = 25
+        a.camera.lens.perspective = 12
+        a.camera.transform.turn("x", "w", 40)
+        self.assertTrue(pump(self.syncs, lambda: b.camera.transform.yrotation == 25 and b.camera.lens.perspective == 12 and b.camera.transform.turn("x", "w") == 40))
+        a.camera.transform.turn("x", "w", 0)
+        self.assertTrue(pump(self.syncs, lambda: b.camera.transform.turn("x", "w") == 0))
 
     def test_default_axes_leave_plain_scenes_alone(self):
         host, guest, hs, gs = self.pair()
@@ -552,7 +552,7 @@ class SyncTests(unittest.TestCase):
             host, guest, hs, gs = self.pair(replicas=mode)
             a, b = engine_scene.Scene(), engine_scene.Scene()
             for scene in (a, b):
-                scene.gravity = (0, -1)
+                scene.physics.gravity = (0, -1)
             hs.share(a, "arena")
             gs.share(b, "arena")
             a.obj().create("o", 0, 10, dynamic=False)
@@ -614,9 +614,9 @@ class SyncTests(unittest.TestCase):
         self.assertTrue(pump(self.syncs, lambda: len(s2.worlds) == 1 and len(s2.worlds[0].scene.objs) == 1))
         mirrored = s2.worlds[0]
         self.assertTrue(s2.pausephysics)
-        world.scene.gravity = (0, -3)
+        world.scene.physics.gravity = (0, -3)
         world.pause = True
-        self.assertTrue(pump(self.syncs, lambda: mirrored.scene.gravity == (0, -3) and mirrored.pause))
+        self.assertTrue(pump(self.syncs, lambda: mirrored.scene.physics.gravity == (0, -3) and mirrored.pause))
         s1.World()
         self.assertTrue(pump(self.syncs, lambda: len(s2.worlds) == 2))
         world.unregister()

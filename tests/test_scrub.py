@@ -113,7 +113,7 @@ class ScrubTests(unittest.TestCase):
 
     def test_engine_callbacks_are_not_scanned_on_discard(self):
         sc = scene_mod.Scene()
-        sc.termx, sc.termy, sc.dimx, sc.dimy = 40, 20, 40, 20
+        sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height = 40, 20, 40, 20
         bodies = [sc.obj().create("O", i * 3, 0, dynamic=True) for i in range(4)]
         for o in bodies:
             self.assertTrue(o.transform._onchangecb)

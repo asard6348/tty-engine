@@ -1,5 +1,4 @@
 import os, sys, time, gc, threading, traceback, contextlib, inspect, ctypes, socket, subprocess, tempfile, shlex
-from types import SimpleNamespace
 from . import ansi
 from . import purity
 from .errors import attempt, highlight_traceback, capture, pending, raise_pending
@@ -428,27 +427,11 @@ class World():
 
     def front(self):
         if self.session is not None:
-            ll = None
-            l = 0
-            for w in self.session.worlds:
-                if ll is None:
-                    ll = w._layer
-                    l = w._layer
-                    continue
-                if w._layer > ll: l = w._layer
-            self.layer = l + 1
+            self.layer = max([w.layer for w in self.session.worlds if w is not self], default=0) + 1
 
     def back(self):
         if self.session is not None:
-            ll = None
-            l = 0
-            for w in self.session.worlds:
-                if ll is None:
-                    ll = w._layer
-                    l = w._layer
-                    continue
-                if w._layer < ll: l = w._layer
-            self.layer = l - 1
+            self.layer = min([w.layer for w in self.session.worlds if w is not self], default=0) - 1
 
     def tick_ready(self):
         now = time.perf_counter()
@@ -505,14 +488,13 @@ class World():
 #SESSION CLASS
 class Session():
     APIS = {'inp': True, 'style': True, 'sound': True}
-    LEGACY = ('termxoffset', 'termyoffset', 'termwidth', 'termheight')
     SETTINGS = {'pausephysics': False, 'pauserendering': False, 'optimize': True, 'mouse': True, 'vsync': True, 'refresh': None,
                 'autoterm': True, 'autodim': True, 'autobg': True, 'outerbg': True, 'clearonstop': True, 'autofps': True,
                 'region': None,
                 'fullscreen': None, 'hidecursor': None, 'no_color': None}
 
     def __init__(self, watchfocus=True, trackmotion=True, ffmpeg=None, backend=None, repeatdelay=None, repeatrate=None, **kwargs):
-        unknown = [k for k in kwargs if k not in self.APIS and k not in self.SETTINGS and k not in self.LEGACY]
+        unknown = [k for k in kwargs if k not in self.APIS and k not in self.SETTINGS]
         if unknown:
             raise TypeError(f"Session() got unexpected keyword argument(s): {', '.join(unknown)}")
         self.worlds = []
@@ -542,30 +524,27 @@ class Session():
         self._anchor_row = None
         for name, default in self.SETTINGS.items():
             setattr(self, name, kwargs.get(name, default))
-        for name in self.LEGACY:
-            if name in kwargs:
-                setattr(self, name, kwargs[name])
         if self._idle_scene is not None:
             self._fit(self._idle_scene)
 
     def _layout(self, sc, world, w, h):
-        termx, termy = (w, h) if self.autoterm and (world is None or world.autoterm) else (sc.termx, sc.termy)
-        dimx, dimy, dimxoffset, dimyoffset = sc.dimx, sc.dimy, sc.dimxoffset, sc.dimyoffset
+        term = (w, h) if self.autoterm and (world is None or world.autoterm) else tuple(sc.canvas)
+        view = sc.view.region
         if self.autodim and (world is None or world.autodim):
             spec = None if world is None else world.region
-            if spec is None:
-                dimx, dimy = termx, termy
-                if world is not None and world._placed:
-                    dimxoffset = dimyoffset = 0
+            if spec is not None:
+                view = regions.resolve(spec, *term)
+            elif world is not None and world._placed:
+                view = regions.Region(0, 0, *term)
             else:
-                x, y, dimx, dimy = regions.resolve(spec, termx, termy)
-                dimxoffset, dimyoffset = x, -y
-        return termx, termy, dimx, dimy, dimxoffset, dimyoffset
+                view = regions.Region(view.x, view.y, *term)
+        return term, view
 
     def _fit(self, sc, world=None, region=None):
         if region is None:
             region = self._resolve_region()
-        sc.termx, sc.termy, sc.dimx, sc.dimy, sc.dimxoffset, sc.dimyoffset = self._layout(sc, world, region[2], region[3])
+        (sc.canvas.width, sc.canvas.height), view = self._layout(sc, world, region[2], region[3])
+        sc.view.x, sc.view.y, sc.view.width, sc.view.height = view
         if world is not None and world.region is None:
             world._placed = False
 
@@ -670,7 +649,7 @@ class Session():
         if not self.worlds:
             return None
         sc = self.worlds[-1].scene
-        return (sc.camx + sc.dimx / 2.0, sc.camy - sc.dimy / 2.0)
+        return (sc.camera.transform.x + sc.view.width / 2.0, sc.camera.transform.y - sc.view.height / 2.0)
 
     @property
     def styler(self):
@@ -715,21 +694,6 @@ class Session():
         if not self.running:
             self._anchor_row = None
 
-    def _legacy_region(index):
-        def get(self):
-            return self._region[index]
-        def set(self, value):
-            parts = list(self._region)
-            parts[index] = value
-            self.region = parts
-        return property(get, set)
-
-    termxoffset = _legacy_region(0)
-    termyoffset = _legacy_region(1)
-    termwidth = _legacy_region(2)
-    termheight = _legacy_region(3)
-    del _legacy_region
-
     @property
     def resolved_region(self):
         return self._resolve_region()
@@ -771,12 +735,7 @@ class Session():
             return region
         right = bottom = 0
         for world in self.worlds:
-            sc = world.scene
-            termx, termy, dimx, dimy, dimxoffset, dimyoffset = self._layout(sc, world, w, h)
-            view = Compositor.view(SimpleNamespace(
-                termx=termx, termy=termy, dimx=dimx, dimy=dimy,
-                dimxoffset=dimxoffset, dimyoffset=dimyoffset,
-            ), w, h)
+            view = Compositor.clip(*self._layout(world.scene, world, w, h), w, h)
             right = max(right, view[2])
             bottom = max(bottom, view[3])
         return (x, y, right, bottom)
@@ -901,7 +860,7 @@ class Session():
                                     update()
                             world._sim_spent = time.perf_counter() - sim_start
 
-                        dim_changed = any([w.scene.checkres() for w in self.worlds if not w.pause]) or changed_optimized
+                        dim_changed = any([w.scene._resized() for w in self.worlds if not w.pause]) or changed_optimized
                         if dim_changed:
                             self._compositor.invalidate()
 
@@ -953,7 +912,7 @@ class Session():
                             self._resume.wait_for(lambda: (not self._pause and len(self.worlds) > 0) or pending())
 
                 if self.inp:
-                    self.inp.stop_all()
+                    self.inp.offall()
                     self.inp.cleanup()
                 if self.sound: self.sound.close()
                 if self.clearonstop:

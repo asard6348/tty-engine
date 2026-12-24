@@ -10,11 +10,11 @@ from ttyengine.ascii_styler import Styler
 
 def make_scene(axes=4, solid=('w',)):
     sc = scene_mod.Scene()
-    sc.termx, sc.termy, sc.dimx, sc.dimy = 60, 20, 60, 20
-    sc.camx, sc.camy = -30, 10
-    sc.gravity = (0, 0)
+    sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height = 60, 20, 60, 20
+    sc.camera.transform.x, sc.camera.transform.y = -30, 10
+    sc.physics.gravity = (0, 0)
     sc.axes = axes
-    sc.solidaxes = solid
+    sc.physics.solidaxes = solid
     return sc
 
 
@@ -26,19 +26,19 @@ def run(sc, ticks):
 class SolidAxesTests(unittest.TestCase):
     def test_default_and_validation(self):
         sc = scene_mod.Scene()
-        self.assertEqual(sc.solidaxes, ())
+        self.assertEqual(sc.physics.solidaxes, ())
         sc.axes = 4
-        sc.solidaxes = 'w'
-        self.assertEqual(sc.solidaxes, ('w',))
-        sc.solidaxes = ('z', 'w', 'w')
-        self.assertEqual(sc.solidaxes, ('z', 'w'))
+        sc.physics.solidaxes = 'w'
+        self.assertEqual(sc.physics.solidaxes, ('w',))
+        sc.physics.solidaxes = ('z', 'w', 'w')
+        self.assertEqual(sc.physics.solidaxes, ('z', 'w'))
         for bad in ('x', 'y', 'a4', 7, True):
             with self.assertRaises(ValueError):
-                sc.solidaxes = bad
+                sc.physics.solidaxes = bad
         sc.axes = 3
-        self.assertEqual(sc.solidaxes, ('z',))
-        sc.solidaxes = None
-        self.assertEqual(sc.solidaxes, ())
+        self.assertEqual(sc.physics.solidaxes, ('z',))
+        sc.physics.solidaxes = None
+        self.assertEqual(sc.physics.solidaxes, ())
 
     def test_other_depth_passes_through(self):
         sc = make_scene()

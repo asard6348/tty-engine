@@ -10,9 +10,9 @@ from ttyengine import scene as scene_mod
 
 def make_scene(axes=3, gravity=(0, 0)):
     sc = scene_mod.Scene()
-    sc.termx, sc.termy, sc.dimx, sc.dimy = 60, 20, 60, 20
-    sc.camx, sc.camy = -30, 10
-    sc.gravity = gravity
+    sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height = 60, 20, 60, 20
+    sc.camera.transform.x, sc.camera.transform.y = -30, 10
+    sc.physics.gravity = gravity
     sc.axes = axes
     return sc
 
@@ -167,12 +167,12 @@ class PhysicsAxesTests(unittest.TestCase):
 
     def test_gravity_and_drag_apply_to_free_axes(self):
         sc = make_scene(4)
-        sc.gravity = (0, 0, -1, 0.5)
+        sc.physics.gravity = (0, 0, -1, 0.5)
         o = sc.obj().create('o', 0, 0, xvel=0)
         sc.tick(True)
         sc.tick(True)
         self.assertEqual(o.transform.pos, (0, 0, -3, 1.5))
-        sc.drag = 0.5
+        sc.physics.drag = 0.5
         o.physics.vel = (0, 0, 0, 0)
         o.physics.gravity = (0, 0)
         o.physics.zvel = 8
@@ -248,32 +248,32 @@ class PhysicsAxesTests(unittest.TestCase):
 class CameraAxesTests(unittest.TestCase):
     def test_cam_is_a_vector_over_camx_camy(self):
         sc = make_scene(4)
-        sc.cam = (5, 6, 7, 8)
-        self.assertEqual(sc.cam, (5, 6, 7, 8))
-        self.assertEqual((sc.camx, sc.camy), (5, 6))
-        sc.camx = 1
-        sc.cam = (2, 3)
-        self.assertEqual(sc.cam, (2, 3, 7, 8))
+        sc.camera.transform.pos = (5, 6, 7, 8)
+        self.assertEqual(sc.camera.transform.pos, (5, 6, 7, 8))
+        self.assertEqual((sc.camera.transform.x, sc.camera.transform.y), (5, 6))
+        sc.camera.transform.x = 1
+        sc.camera.transform.pos = (2, 3)
+        self.assertEqual(sc.camera.transform.pos, (2, 3, 7, 8))
         with self.assertRaises(ValueError):
-            sc.cam = (1,)
+            sc.camera.transform.pos = (1,)
         with self.assertRaises(ValueError):
-            sc.cam = (1, 2, 3, 4, 5)
+            sc.camera.transform.pos = (1, 2, 3, 4, 5)
 
     def test_cam_callbacks_report_axis_names(self):
         sc = make_scene(4)
         seen = []
-        sc._oncamcb[lambda attr, old: seen.append((attr, old))] = 2
-        sc.cam = (0, 0, 1, 2)
+        sc.camera.transform.onchange(lambda attr, old: seen.append((attr, old)))
+        sc.camera.transform.pos = (0, 0, 1, 2)
         self.assertEqual(seen, [('x', -30), ('y', 10), ('z', 0), ('w', 0)])
 
     def test_axes_resize_the_camera(self):
         sc = make_scene(5)
-        sc.cam = (1, 2, 3, 4, 5)
+        sc.camera.transform.pos = (1, 2, 3, 4, 5)
         sc.axes = 4
-        self.assertEqual(sc.cam, (1, 2, 3, 4))
+        self.assertEqual(sc.camera.transform.pos, (1, 2, 3, 4))
         sc.axes = 3
         sc.axes = 5
-        self.assertEqual(sc.cam, (1, 2, 3, 0, 0))
+        self.assertEqual(sc.camera.transform.pos, (1, 2, 3, 0, 0))
 
 
 class RenderAxesTests(unittest.TestCase):

@@ -8,7 +8,7 @@ class fader:
     def __init__(self, sc):
         self.fgdef = tuple(sc.fgcolor)
         self.bgdef = tuple(sc.bgcolor)
-        self.target = tuple(sc.fogcolor) if sc.fogcolor is not None else self.bgdef
+        self.target = tuple(sc.fog.color) if sc.fog.color is not None else self.bgdef
         self.cache = {}
 
     def __call__(self, cell, amount):

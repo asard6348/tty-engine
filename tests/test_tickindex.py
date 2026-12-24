@@ -9,7 +9,7 @@ from ttyengine import scene as scene_mod
 
 def world(count=40):
     sc = scene_mod.Scene()
-    sc.termx, sc.termy, sc.dimx, sc.dimy = 100, 30, 100, 30
+    sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height = 100, 30, 100, 30
     sc.framerate = 10
     objs = [sc.obj().create("#", i, 0, dynamic=False, solid=False) for i in range(count)]
     return sc, objs
@@ -60,8 +60,8 @@ class TickIndexTests(unittest.TestCase):
 
     def test_movers_follow_dynamic_toggles(self):
         sc = scene_mod.Scene()
-        sc.termx, sc.termy, sc.dimx, sc.dimy = 100, 30, 100, 30
-        sc.gravity = (0, -1)
+        sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height = 100, 30, 100, 30
+        sc.physics.gravity = (0, -1)
         rows = [sc.obj().create("O", i, 10, dynamic=False) for i in range(5)]
         sc.tick(True)
         self.assertTrue(all(o.transform.y == 10 for o in rows))
@@ -76,8 +76,8 @@ class TickIndexTests(unittest.TestCase):
 
     def test_movers_follow_new_and_removed_objects(self):
         sc = scene_mod.Scene()
-        sc.termx, sc.termy, sc.dimx, sc.dimy = 100, 30, 100, 30
-        sc.gravity = (0, -1)
+        sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height = 100, 30, 100, 30
+        sc.physics.gravity = (0, -1)
         first = sc.obj().create("O", 0, 10, dynamic=True)
         sc.tick(True)
         added = sc.obj().create("O", 20, 10, dynamic=True)
@@ -90,8 +90,8 @@ class TickIndexTests(unittest.TestCase):
 
     def test_dynamic_enabled_by_an_earlier_callback_moves_in_the_same_tick(self):
         sc = scene_mod.Scene()
-        sc.termx, sc.termy, sc.dimx, sc.dimy = 100, 30, 100, 30
-        sc.gravity = (0, -1)
+        sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height = 100, 30, 100, 30
+        sc.physics.gravity = (0, -1)
         first = sc.obj().create("O", 0, 10, dynamic=True)
         second = sc.obj().create("O", 20, 10, dynamic=False)
         first.physics.ontouch(lambda *a: None)

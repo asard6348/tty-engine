@@ -33,7 +33,7 @@ def dist(a, b):
 class PhysicsTests(unittest.TestCase):
     def test_ball_comes_to_rest_on_floor(self):
         _, sc = make_scene()
-        sc.gravity = (0, -1)
+        sc.physics.gravity = (0, -1)
         ball = sc.obj().create("O", 5, 0, bounciness=0)
         floor = sc.obj().create("#" * 20, 0, -10, dynamic=False)
         for _ in range(600):
@@ -45,7 +45,7 @@ class PhysicsTests(unittest.TestCase):
     def test_a_spinning_body_that_pushes_another_reports_the_touch(self):
         for avel in (40, 120, 400, 1500):
             _, sc = make_scene()
-            sc.gravity = (0, 0)
+            sc.physics.gravity = (0, 0)
             bar = sc.obj().create("\n".join(["#" * 3] * 14), 0, 0, dynamic=True, avel=avel, mass=40)
             ship = sc.obj().create("##\n##", 5, -8, dynamic=True, mass=4)
             counts = {"bar": 0, "ship": 0}
@@ -60,7 +60,7 @@ class PhysicsTests(unittest.TestCase):
 
     def test_a_rotating_phantom_reports_the_bodies_it_sweeps(self):
         _, sc = make_scene()
-        sc.gravity = (0, 0)
+        sc.physics.gravity = (0, 0)
         zone = sc.obj().create("\n".join(["#" * 3] * 14), 0, 0, dynamic=True, avel=200, mass=40, phantom=True)
         sc.obj().create("##\n##", 5, -8, dynamic=False, solid=True)
         seen = []
@@ -71,7 +71,7 @@ class PhysicsTests(unittest.TestCase):
 
     def test_stacked_blocks_never_gain_energy(self):
         _, sc = make_scene()
-        sc.gravity = (0, -0.05)
+        sc.physics.gravity = (0, -0.05)
         sc.obj().create("#" * 60, -30, -30, dynamic=False, friction=0.99)
         blocks = [sc.obj().create("\n".join(["######"] * 3), 0, -26 + i * 5, dynamic=True, friction=0.5) for i in range(3)]
 
@@ -105,7 +105,7 @@ class PhysicsTests(unittest.TestCase):
 
     def test_immovable_object_does_not_fall(self):
         _, sc = make_scene()
-        sc.gravity = (0, -1)
+        sc.physics.gravity = (0, -1)
         wall = sc.obj().create("#", 3, 3, dynamic=False)
         for _ in range(120):
             sc.tick()
@@ -115,7 +115,7 @@ class PhysicsTests(unittest.TestCase):
 class JointTests(unittest.TestCase):
     def build(self, preset):
         _, sc = make_scene()
-        sc.gravity = (0, -1)
+        sc.physics.gravity = (0, -1)
         anchor = sc.obj().create("A", 10, 0, dynamic=False)
         body = sc.obj().create("B", 14, 0, preset=preset, joints=[anchor], bounciness=0)
         return sc, anchor, body
@@ -130,7 +130,7 @@ class JointTests(unittest.TestCase):
 
     def test_unjointed_body_falls_away(self):
         _, sc = make_scene()
-        sc.gravity = (0, -1)
+        sc.physics.gravity = (0, -1)
         anchor = sc.obj().create("A", 10, 0, dynamic=False)
         body = sc.obj().create("B", 14, 0, bounciness=0)
         for _ in range(300):
@@ -139,7 +139,7 @@ class JointTests(unittest.TestCase):
 
     def pivot(self, dynamic=False, **settings):
         _, sc = make_scene()
-        sc.gravity = (0, 0)
+        sc.physics.gravity = (0, 0)
         parent = sc.obj().create("###\n###\n###", 0, 0, dynamic=dynamic, xvel=0)
         child = sc.obj().create("|\n|\n|\n|", 1, -3, xvel=0)
         parent.set(joint)
@@ -788,13 +788,13 @@ class RegionTests(unittest.TestCase):
         _, sc = make_scene()
         sc.canvas = (60, 20)
         sc.view = region.bottom(2)
-        self.assertEqual(sc.view, (0, 18, 60, 2))
-        self.assertEqual((sc.dimx, sc.dimy, sc.dimxoffset, sc.dimyoffset), (60, 2, 0, -18))
+        self.assertEqual(sc.view.region, (0, 18, 60, 2))
+        self.assertEqual((sc.view.width, sc.view.height, sc.view.x, (-sc.view.y)), (60, 2, 0, -18))
         sc.view = {"left": 1, "right": 1}
-        self.assertEqual(sc.view, (1, 0, 58, 20))
+        self.assertEqual(sc.view.region, (1, 0, 58, 20))
         sc.view = None
-        self.assertEqual(sc.view, (0, 0, 60, 20))
-        self.assertEqual(sc.canvas, (60, 20))
+        self.assertEqual(sc.view.region, (0, 0, 60, 20))
+        self.assertEqual(tuple(sc.canvas), (60, 20))
 
 
 class RegressionTests(unittest.TestCase):
@@ -839,12 +839,12 @@ class RegressionTests(unittest.TestCase):
     def test_default_precision_is_half_a_cell(self):
         _, sc = make_scene()
         ball = sc.obj().create("O", 0, 0, dynamic=True)
-        self.assertEqual(sc.precision, 0.5)
+        self.assertEqual(sc.physics.precision, 0.5)
         self.assertEqual(ball.physics.precision, 0.5)
 
     def test_manual_mass_off_still_gets_a_mass(self):
         _, sc = make_scene()
-        sc.gravity = (0, -1)
+        sc.physics.gravity = (0, -1)
         ball = sc.obj().create("##\n##", 5, 5, automass=False)
         for _ in range(3):
             sc.tick()
@@ -933,7 +933,7 @@ class CallbackAndBounceTests(unittest.TestCase):
                 self.seen.append(attr)
 
         _, sc = make_scene()
-        sc.gravity = (0, -1)
+        sc.physics.gravity = (0, -1)
         listener = Listener()
         ball = sc.obj().create("O", 5, 0, bounciness=0)
         sc.obj().create("#" * 20, 0, -3, dynamic=False)
@@ -957,7 +957,7 @@ class CallbackAndBounceTests(unittest.TestCase):
     def test_bounce_threshold_is_configurable(self):
         def rebound(**kwargs):
             _, sc = make_scene()
-            sc.gravity = (0, -0.02)
+            sc.physics.gravity = (0, -0.02)
             ball = sc.obj().create("O", 5, -3, bounciness=1, **kwargs)
             sc.obj().create("#" * 20, 0, -6, dynamic=False)
             for _ in range(400):
@@ -1004,7 +1004,7 @@ CYCLES = {
 class HumanoidTests(unittest.TestCase):
     def make(self, parts=PARTS, gravity=-0.05, **config):
         _, sc = make_scene()
-        sc.gravity = (0, gravity)
+        sc.physics.gravity = (0, gravity)
         sc.obj().create("#" * 200, -50, -30, dynamic=False)
         body = sc.obj().create(None, 20, -20, humanoid=dict(parts=parts, **config))
         return sc, body, body.humanoid
@@ -1339,7 +1339,7 @@ class HumanoidTests(unittest.TestCase):
 
     def test_limp_figure_is_not_split_around_a_thin_platform(self):
         _, sc = make_scene()
-        sc.gravity = (0, -0.05)
+        sc.physics.gravity = (0, -0.05)
         sc.obj().create("#" * 60, -30, -30, dynamic=False)
         body = sc.obj().create(None, 0, -5, humanoid=dict(parts=PARTS))
         h = body.humanoid
@@ -1373,7 +1373,7 @@ class HumanoidTests(unittest.TestCase):
         for aspect in (0.25, 0.5, 1.0):
             sc, _, h = self.make(gravity=-0.05)
             sc.aspect = aspect
-            sc.solids[:] = []
+            sc.physics.solids[:] = []
             h.ragdoll()
             self.kick_all(h)
             sc.tick()
@@ -1387,8 +1387,8 @@ class HumanoidTests(unittest.TestCase):
 
     def test_limp_figure_in_midair_follows_drag(self):
         sc, _, h = self.make(gravity=0)
-        sc.solids[:] = []
-        sc.drag = 0.97
+        sc.physics.solids[:] = []
+        sc.physics.drag = 0.97
         h.ragdoll()
         self.kick_all(h)
         sc.tick()
@@ -1401,7 +1401,7 @@ class HumanoidTests(unittest.TestCase):
 
     def test_limp_figure_does_not_gain_energy(self):
         sc, _, h = self.make(gravity=-0.05)
-        sc.solids[:] = []
+        sc.physics.solids[:] = []
         h.ragdoll()
         self.kick_all(h, 7)
         sc.tick()
@@ -1422,7 +1422,7 @@ class HumanoidTests(unittest.TestCase):
 
     def test_detached_limb_flies_freely_while_limp(self):
         sc, _, h = self.make(gravity=-0.05)
-        sc.solids[:] = []
+        sc.physics.solids[:] = []
         h.ragdoll()
         self.kick_all(h)
         for _ in range(40):
@@ -1473,7 +1473,7 @@ class HumanoidTests(unittest.TestCase):
 
     def test_limp_figure_lands_on_a_long_floor_without_sinking(self):
         _, sc = make_scene()
-        sc.gravity = (0, -0.05)
+        sc.physics.gravity = (0, -0.05)
         sc.obj().create("#" * 4000, -50, -30, dynamic=False)
         body = sc.obj().create(None, 20, -5, humanoid=dict(parts=PARTS))
         h = body.humanoid
@@ -1487,7 +1487,7 @@ class HumanoidTests(unittest.TestCase):
 
     def test_mixed_part_aspects_stay_finite_and_joined(self):
         sc, _, h = self.make(gravity=-0.05)
-        sc.solids[:] = []
+        sc.physics.solids[:] = []
         for name in ("left_forearm", "right_shin", "head"):
             h[name].transform.aspect = 1.0
         h.ragdoll()
@@ -1600,7 +1600,7 @@ class HumanoidTests(unittest.TestCase):
         before = len(sc.objs)
         body.discard()
         self.assertEqual(len(sc.objs), before - 14)
-        self.assertEqual(len(sc.solids), 1)
+        self.assertEqual(len(sc.physics.solids), 1)
 
 
 if __name__ == "__main__":

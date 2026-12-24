@@ -14,25 +14,27 @@ def spin(vec, planes):
     return vec
 
 
-class camera:
+class Projector:
     __slots__ = ('n', 'a', 'f', 'planes', 'cam', 'xoff', 'yoff', 'cx', 'cy', 'view', 'dc', 'dr', 'far', 'near', 'fog')
 
     def __init__(self, sc, view):
         n = self.n = sc._axes.n
         self.a = a = sc.aspect or 0.5
-        self.f = sc.perspective
-        self.planes = planes = sc._planes()
-        self.cam = [sc.camx, sc.camy] + list(sc._camext)
-        self.xoff = sc.dimxoffset
-        self.yoff = sc.dimyoffset
+        lens = sc.camera.lens
+        fog = sc.fog
+        self.f = lens.perspective
+        self.planes = planes = sc.camera.transform.spun()
+        self.cam = list(sc.camera.transform.pos)
+        self.xoff = sc.view.x
+        self.yoff = -sc.view.y
         self.view = view
         self.cx = (view[0] + view[2]) / 2
         self.cy = (view[1] + view[3]) / 2
         self.dc = spin([a] + [0.0] * (n - 1), planes)
         self.dr = spin([0.0, -1.0] + [0.0] * (n - 2), planes)
-        self.far = sc.renderdistance
-        self.near = max(sc.nearclip, EPS)
-        self.fog = (sc.fogstart, sc.fog) if sc.fog else None
+        self.far = lens.far
+        self.near = max(lens.near, EPS)
+        self.fog = (fog.start, fog.distance) if fog.distance else None
 
     def iso(self, point):
         cam = self.cam

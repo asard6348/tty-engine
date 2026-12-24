@@ -20,9 +20,9 @@ def run(seed, native):
     try:
         rng = random.Random(seed)
         sc = scene_mod.Scene()
-        sc.termx, sc.termy, sc.dimx, sc.dimy = 140, 45, 140, 45
-        sc.camx, sc.camy = -70, 22
-        sc.gravity = (0, -1)
+        sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height = 140, 45, 140, 45
+        sc.camera.transform.x, sc.camera.transform.y = -70, 22
+        sc.physics.gravity = (0, -1)
         sc.obj().create("#" * 130, -65, -20, dynamic=False, solid=True)
         bodies = []
 
@@ -61,7 +61,7 @@ class DiscardScan(unittest.TestCase):
 
     def test_discarding_an_object_unghosts_it_everywhere(self):
         sc = scene_mod.Scene()
-        sc.termx, sc.termy, sc.dimx, sc.dimy = 40, 20, 40, 20
+        sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height = 40, 20, 40, 20
         a = sc.obj().create("O", 0, 0, dynamic=True)
         b = sc.obj().create("O", 5, 0, dynamic=True)
         c = sc.obj().create("O", 9, 0, dynamic=True)

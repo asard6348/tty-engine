@@ -17,13 +17,13 @@ COLORS = [None, "red", "yellow", (255, 128, 0), (0, 90, 255), (255, 255, 255), (
 def build(seed, native, solid=0.3):
     rng = random.Random(seed)
     sc = scene_mod.Scene()
-    sc.termx, sc.termy, sc.dimx, sc.dimy = 100, 40, 100, 40
-    sc.camx, sc.camy = -50, 20
-    sc.gravity = (0, 0)
+    sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height = 100, 40, 100, 40
+    sc.camera.transform.x, sc.camera.transform.y = -50, 20
+    sc.physics.gravity = (0, 0)
     sc.compositor.native = native
     if rng.random() < 0.3:
-        sc.dimxoffset, sc.dimyoffset = rng.choice([(4, -2), (10, -5)])
-        sc.dimx, sc.dimy = 70, 28
+        sc.view.x, sc.view.y = rng.choice([(4, 2), (10, 5)])
+        sc.view.width, sc.view.height = 70, 28
     if rng.random() < 0.5:
         sc.bgcolor = rng.choice([(16, 32, 48), (255, 255, 255), (90, 0, 0)])
     span = rng.choice([(8, 5), (20, 9), (40, 16)])
@@ -68,7 +68,7 @@ def mutate(sc, objs, lamps, rng, frame):
         o.transform.x += rng.randint(-2, 2)
         o.transform.y += rng.randint(-1, 1)
     elif roll < 0.58:
-        sc.camx += rng.choice([-1, 1])
+        sc.camera.transform.x += rng.choice([-1, 1])
     elif roll < 0.62:
         o = rng.choice(lamps)
         o.light.on = not o.light.on
@@ -95,7 +95,7 @@ class NativeHaloTests(unittest.TestCase):
             outputs = []
             for sc, objs, lamps, rng in sides:
                 if tilt and frame == frames // 3:
-                    sc.camyrotation = 12
+                    sc.camera.transform.yrotation = 12
                 mutate(sc, objs, lamps, rng, frame)
                 outputs.append(sc.render(autobg=seed % 5 != 0))
                 sc.tick(True)
@@ -134,8 +134,8 @@ class NativeHaloTests(unittest.TestCase):
     def test_glass_cell_and_identical_plain_cell_share_one_halo(self):
         def scene(native, plain=None, lit=True):
             sc = scene_mod.Scene()
-            sc.termx, sc.termy, sc.dimx, sc.dimy = 100, 40, 100, 40
-            sc.camx, sc.camy, sc.gravity = -50, 20, (0, 0)
+            sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height = 100, 40, 100, 40
+            sc.camera.transform.x, sc.camera.transform.y, sc.physics.gravity = -50, 20, (0, 0)
             sc.compositor.native = native
             sc.ambient = 1
             lamp = sc.obj().create("*", 0, 0, dynamic=False, solid=False,

@@ -147,7 +147,7 @@ class Broadphase:
                 self._place(obj)
 
     def sync(self):
-        solids = self.scene.solids
+        solids = self.scene.physics.solids
         size = len(solids)
         if solids is not self.source or size < self.count:
             if solids is self.source or self.source is None or not self._reconcile(solids):
@@ -159,7 +159,7 @@ class Broadphase:
             self._refresh()
 
     def near(self, x0, x1, y0, y1, skip=None):
-        solids = self.scene.solids
+        solids = self.scene.physics.solids
         if self.stale or solids is not self.source or len(solids) != self.count:
             self.sync()
         if self.grid is not None:

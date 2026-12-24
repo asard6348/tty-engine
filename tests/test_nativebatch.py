@@ -18,9 +18,9 @@ def build(seed, native, count=40, hook=None):
     try:
         rng = random.Random(seed)
         sc = scene_mod.Scene()
-        sc.termx, sc.termy, sc.dimx, sc.dimy = 100, 40, 100, 40
-        sc.camx, sc.camy = -50, 20
-        sc.gravity = (0, -1)
+        sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height = 100, 40, 100, 40
+        sc.camera.transform.x, sc.camera.transform.y = -50, 20
+        sc.physics.gravity = (0, -1)
         sc.obj().create("#" * 90, -45, -15, dynamic=False, solid=True)
         sc.obj().create("#\n#\n#\n#\n#\n#", -30, -14, dynamic=False, solid=True)
         bodies = []
@@ -165,14 +165,14 @@ class NativeBatchTests(unittest.TestCase):
             if n % 11 == 4:
                 bodies[(n * 5) % len(bodies)].physics.bounciness = 0.9
             if n == 20:
-                sc.gravity = (0, -2)
+                sc.physics.gravity = (0, -2)
         for seed in range(6):
             self.pair(seed + 60, 40, between=between)
 
     def test_solid_axes_scene_still_uses_the_old_path(self):
         sc, bodies = build(5, True, 20)
         sc.axes = 4
-        sc.solidaxes = ("w",)
+        sc.physics.solidaxes = ("w",)
         with Counter() as c:
             for _ in range(5):
                 sc.tick(True)

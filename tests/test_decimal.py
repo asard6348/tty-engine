@@ -100,14 +100,14 @@ import json
 from decimal import Decimal as D
 from ttyengine import scene
 s = scene.Scene()
-s.camx = D("0.5")
+s.camera.transform.x = D("0.5")
 o = s.obj().create("##", D("1.5"), D("2.25"), dynamic=True, solid=True, xvel=D("0.1"), vx=D("0.25"))
 t = o.transform
 t.rotation = D("20"); t.vy = D("0.5"); t.pos = (D(1), D(2)); t.z = D(0)
 o.physics.yvel = D("0.5"); o.physics.mass = D(3); o.physics.avel = D(0)
 for _ in range(3):
     s.render(); s.tick(True)
-print(json.dumps([type(v).__name__ for v in (t.x, t.y, t.vy, s.camx, o.physics.xvel, o.physics.yvel, o.physics.mass)]))
+print(json.dumps([type(v).__name__ for v in (t.x, t.y, t.vy, s.camera.transform.x, o.physics.xvel, o.physics.yvel, o.physics.mass)]))
 ''')
         self.assertEqual(set(found), {"Dec"})
 
@@ -119,7 +119,7 @@ from ttyengine import scene
 parts = {"torso": "###\\n###\\n###", "head": {"text": "O", "parent": "torso", "at": "top", "joint": "neck"}}
 s = scene.Scene()
 s.ambient = 0.2
-s.gravity = (Dec(0), Dec(-1))
+s.physics.gravity = (Dec(0), Dec(-1))
 s.obj().create("#" * 60, Dec(-30), Dec(-10), dynamic=False, solid=True)
 f = s.obj().create(None, Dec(0), Dec(-2), humanoid={"parts": parts}).humanoid
 s.obj().create("*", Dec("5.5"), Dec("3.25"), dynamic=False, solid=False, light={"radius": Dec(12)})

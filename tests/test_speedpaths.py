@@ -16,7 +16,7 @@ PRIVATE = ("_text", "_ptext", "_pvx", "_pvy", "_rotorigin", "_rotsize", "_rotang
 
 def make_scene():
     sc = scene_mod.Scene()
-    sc.termx, sc.termy, sc.dimx, sc.dimy = 100, 40, 100, 40
+    sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height = 100, 40, 100, 40
     return sc
 
 
@@ -83,8 +83,8 @@ class AutoMassTests(unittest.TestCase):
 class RotationQuantumTests(unittest.TestCase):
     def spin(self, quantum, frames):
         sc = make_scene()
-        sc.gravity = (0, 0)
-        sc.rotation_quantum = quantum
+        sc.physics.gravity = (0, 0)
+        sc.physics.rotationstep = quantum
         o = sc.obj().create("###", 0, 0, dynamic=True, solid=False)
         o.physics.avel = 30
         seen = []
@@ -96,7 +96,7 @@ class RotationQuantumTests(unittest.TestCase):
     def test_default_rotates_exactly(self):
         o, seen = self.spin(0, 20)
         self.assertAlmostEqual(seen[-1], 200.0, places=6)
-        self.assertEqual(o.scene.rotation_quantum, 0.0)
+        self.assertEqual(o.scene.physics.rotationstep, 0.0)
 
     def test_quantum_tracks_the_exact_rotation_without_drift(self):
         for quantum in (1, 4, 7.5, 25):
@@ -114,7 +114,7 @@ class RotationQuantumTests(unittest.TestCase):
         sc = make_scene()
         for bad in (-1, "5", None, float("nan"), True):
             with self.assertRaises(ValueError):
-                sc.rotation_quantum = bad
+                sc.physics.rotationstep = bad
 
 
 if __name__ == "__main__":

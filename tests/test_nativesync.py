@@ -21,9 +21,9 @@ def build(seed, native, callback_kind, count=40):
         rng = random.Random(seed)
         crng = random.Random(seed + 1000)
         sc = scene_mod.Scene()
-        sc.termx, sc.termy, sc.dimx, sc.dimy = 100, 40, 100, 40
-        sc.camx, sc.camy = -50, 20
-        sc.gravity = (0, -1)
+        sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height = 100, 40, 100, 40
+        sc.camera.transform.x, sc.camera.transform.y = -50, 20
+        sc.physics.gravity = (0, -1)
         sc.obj().create("#" * 90, -45, -15, dynamic=False, solid=True)
         sc.obj().create("#\n#\n#\n#\n#\n#", -30, -14, dynamic=False, solid=True)
         bodies = []
@@ -39,11 +39,11 @@ def build(seed, native, callback_kind, count=40):
             live = [o for o in sc.objs if hasattr(o, "physics") and o.physics.dynamic]
             if callback_kind == "scene":
                 if roll < 0.15:
-                    sc.gravity = (0, crng.choice([-1, -2, 0, -0.5]))
+                    sc.physics.gravity = (0, crng.choice([-1, -2, 0, -0.5]))
                 elif roll < 0.25:
-                    sc.drag = crng.choice([1, 0.99, 0.9])
+                    sc.physics.drag = crng.choice([1, 0.99, 0.9])
                 elif roll < 0.3:
-                    sc.bouncethreshold = crng.choice([0.1, 1, 3])
+                    sc.physics.bouncethreshold = crng.choice([0.1, 1, 3])
             elif callback_kind == "structure":
                 if roll < 0.12:
                     sc.obj().create(crng.choice(SHAPES), crng.randint(-40, 40), crng.randint(0, 15), dynamic=True)

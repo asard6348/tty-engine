@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+Breaking changes:
+
+- `scene.camera` is an object with a `transform` (position and rotation) and a `lens` (`perspective`, `near`, `far`). `scene.camx`, `camy`, `cam`, `cam*rotation`, `camturn*`, `camrotateby`, `perspective`, `nearclip`, `renderdistance`, `follow`, `focus`, `oncam` and `offcam` are gone.
+- `scene.view` (`x`, `y`, `width`, `height`) and `scene.canvas` (`width`, `height`) replace `dimx`, `dimy`, `dimxoffset`, `dimyoffset` (now `-view.y`), `termx`, `termy`, `ondim`, `ondimoffset` and `checkres`.
+- `scene.fog` (`distance`, `start`, `color`) replaces `fog`, `fogstart`, `fogcolor`.
+- `scene.physics` holds `gravity`, `drag`, `precision`, `bouncethreshold`, `solidaxes`, `solids` and `rotationstep` (was `rotation_quantum`).
+- `transform.*_nd` methods moved to `transform.volume.*`; `centre()` is `volume.center()` and `lens_nd()` is `volume.size()`.
+- Input handles are all removed with `inp.off(handle)`; `stop`, `stopkey`, `stopmouse`, `offkey`, `offmouse` are gone and `stop_all` is `offall`.
+- The `Session` settings `termxoffset`, `termyoffset`, `termwidth`, `termheight` are gone; use `region`.
+- Camera change callbacks now follow object transforms: they fire on every assignment.
+
+Fixes:
+
+- `World.front()` and `World.back()` now place the world above or below all others.
+
+## Unreleased
+
 - Fixed: the debug window redraws its contents and bottom bar when it is resized, and long output no longer scrolls the bar out of place.
 - Lighting follows the rotation of an object. Cells of a turned object are now lit by where they stand in the scene after the turn (their position along every axis, so distance to the light and shadows follow), not by where they would be if the object were unturned. A two-layer sprite turned half a turn is lit the other way round.
 - New light setting `faces` (0 to 1, default 0) shades surfaces by the direction they face. At `1` a cell facing the light gets the full light and a cell facing away gets none, scaled by the cosine of the angle between the surface and the light, so the sides of a cube lit from one side are different shades instead of one flat colour. The direction of each cell comes from the shape of the sprite (the new `ttyengine.surface.normals`): thick or filled surfaces use the way their neighbours are missing, thin shells the plane through their neighbours turned away from the middle of the object, and lines, text and flat objects, which have no clear direction, are lit as before. The directions turn with the object, are computed once per sprite, and cover the first three axes.

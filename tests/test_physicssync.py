@@ -21,9 +21,9 @@ def build(seed, native):
     try:
         rng = random.Random(seed)
         sc = scene_mod.Scene()
-        sc.termx, sc.termy, sc.dimx, sc.dimy = 140, 45, 140, 45
-        sc.camx, sc.camy = -70, 22
-        sc.gravity = (0, rng.choice([-1, -0.5, -2]))
+        sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height = 140, 45, 140, 45
+        sc.camera.transform.x, sc.camera.transform.y = -70, 22
+        sc.physics.gravity = (0, rng.choice([-1, -0.5, -2]))
         sc.obj().create("#" * 130, -65, -20, dynamic=False, solid=True)
         sc.obj().create("#\n" * 40, -66, -20, dynamic=False, solid=True)
         sc.obj().create("#\n" * 40, 65, -20, dynamic=False, solid=True)
@@ -104,9 +104,9 @@ def edit(sc, rng):
     elif k == 19:
         p.gravity = rng.choice([None, (0, -1), (0, -3), (1, -1)])
     elif k == 20:
-        sc.gravity = (0, rng.choice([-1, -2, 0, -0.5]))
+        sc.physics.gravity = (0, rng.choice([-1, -2, 0, -0.5]))
     elif k == 21:
-        sc.bouncethreshold = rng.choice([0.1, 1, 3])
+        sc.physics.bouncethreshold = rng.choice([0.1, 1, 3])
     elif k == 22:
         other = rng.choice(live)
         if other is not o:
@@ -176,8 +176,8 @@ class NativePhysicsSyncTests(unittest.TestCase):
                     physics_mod._nat_mod = None
                 try:
                     sc = scene_mod.Scene()
-                    sc.termx, sc.termy, sc.dimx, sc.dimy = 60, 30, 60, 30
-                    sc.camx, sc.camy, sc.gravity = -30, 15, (0, -1)
+                    sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height = 60, 30, 60, 30
+                    sc.camera.transform.x, sc.camera.transform.y, sc.physics.gravity = -30, 15, (0, -1)
                     sc.obj().create("#" * 50, -25, -10, dynamic=False, solid=True)
                     top = sc.obj().create("###\n###", 0, 8, dynamic=True)
                     low = sc.obj().create("###\n###", 0, -6, dynamic=True)
