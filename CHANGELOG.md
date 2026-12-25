@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+3D additions and fixes:
+
+Added:
+- `camera.orbit`, `lookfrom`, `aim`, `move`, `focal`, `basis`, `eye`, `screen`, `ray` and `world`.
+- `lens.fov` and `lens.zoom`.
+- `scene.raycast`, `scene.pick` and `scene.overlap`.
+- `billboard=True` objects.
+- `pen.down`, `pen.move` and `pen.cut` take points with three or more values.
+
+Changed:
+- Projected scenes are drawn by sampling the faces of each object once per screen cell instead of splatting points and filling the gaps. Sprites with layers at most one unit apart have real thickness, so their outlines can differ by a cell from before.
+- `pen.move` and `pen.cut` accept a tuple in place of separate coordinates.
+
+3D rendering fixes:
+- Cross and square patterns and see-through spots on 3D shapes when the camera turns or zooms.
+
 Breaking changes:
 
 - `scene.camera` is an object with a `transform` (position and rotation) and a `lens` (`perspective`, `near`, `far`). `scene.camx`, `camy`, `cam`, `cam*rotation`, `camturn*`, `camrotateby`, `perspective`, `nearclip`, `renderdistance`, `follow`, `focus`, `oncam` and `offcam` are gone.

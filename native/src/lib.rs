@@ -12,6 +12,7 @@ mod kernels;
 mod shape;
 mod world;
 mod nfn;
+mod voxel;
 
 use hash::Map;
 
@@ -339,6 +340,7 @@ fn scrub_callbacks(py: Python<'_>, objs: &Bound<'_, PyAny>, name: &Bound<'_, PyA
 #[pymodule]
 fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Grid>()?;
+    m.add_function(wrap_pyfunction!(voxel::raster_voxels, m)?)?;
     m.add_class::<world::World>()?;
     m.add_class::<nfn::NativeFn>()?;
     m.add_function(wrap_pyfunction!(nfn::nfn_ops, m)?)?;

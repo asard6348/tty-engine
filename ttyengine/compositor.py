@@ -12,6 +12,7 @@ from . import surface as _surface
 from . import cells as _cells
 from . import fog as _fog
 from . import projection as _projection
+from . import spatial as _spatial
 from .ascii_styler import alphamark, alphaparse, bgrecomp, fgrecomp
 
 COVER = {' ': 0.0, '█': 1.0, '▓': 0.75, '▒': 0.5, '░': 0.25, '▀': 0.5, '▄': 0.5, '▌': 0.5, '▐': 0.5}
@@ -830,7 +831,7 @@ class Compositor:
 
     @staticmethod
     def signature(sc, tfs, env, view):
-        return (env, view, sc.camera.transform.rotation, tuple(sorted(sc.camera.transform._turns.items())), sc.camera.lens.perspective, tuple(sc.camera.transform._p[2:]), sc.aspect,
+        return (env, view, sc.camera.transform.rotation, tuple(sorted(sc.camera.transform._turns.items())), sc.camera.lens.perspective, sc.camera.lens.zoom, tuple(sc.camera.transform._p[2:]), sc.aspect,
                 sc.camera.lens.far, sc.camera.lens.near, sc.fog.distance, sc.fog.start, sc.fog.color,
                 tuple([(t, t._rev, tuple(t._p)) for t in tfs if t.projected]))
 
@@ -844,10 +845,7 @@ class Compositor:
         for t in sorted(tfs, key=lambda t: t.z):
             if not t.projected or not t.show:
                 continue
-            held = t._sprite
-            buf.open(dict(zip(held.axes, held.steps)) if held is not None else None)
             self.drawn(sc, t, cam, buf, shaded, faced)
-            buf.close()
         found = buf.text(_fog.fader(sc) if cam.fog else None)
         if not found:
             return []
@@ -855,52 +853,59 @@ class Compositor:
         return [(view[0], view[1], grid)]
 
     def drawn(self, sc, t, cam, buf, shaded, faced=False):
-        p = t._p
-        held = t._sprite
-        if t._turns:
-            self.turned(sc, t, cam, buf, shaded, faced)
+        fr = _spatial.frame(cam, t)
+        if not fr.layers:
             return
-        if held is not None:
-            flat = faced and not t.rotation % 360 and t._flip is None
-            pivot = t.parts()[1] if flat and shaded else None
-            for offset, plane in t.planes():
-                origin = list(p)
-                origin[0] += t.vx
-                origin[1] += t.vy
+        step = fr.steps[0] if fr.steps else 1
+        axis = fr.axes[0] if fr.axes else None
+        if len(fr.axes) < 2:
+            self.meshed(sc, t, cam, buf, fr, fr.layers, axis, step, fr.base, shaded, faced)
+            return
+        groups = {}
+        for offset, plane in fr.layers:
+            rest = tuple([offset[ax] if ax < len(offset) else 0 for ax in fr.axes[1:]])
+            groups.setdefault(rest, []).append((offset, plane))
+        for rest, layers in sorted(groups.items()):
+            base = list(fr.base)
+            for value, vec in zip(rest, fr.q[1:]):
+                base = [b + value * v for b, v in zip(base, vec)]
+            self.meshed(sc, t, cam, buf, fr, layers, axis, step, base, shaded, faced)
+
+    def meshed(self, sc, t, cam, buf, fr, layers, axis, step, base, shaded, faced):
+        found = _spatial.mesh(layers, axis, step)
+        held = fr.base
+        fr.base = base
+        try:
+            if not _spatial.visible(cam, fr, found):
+                return
+            faces = _spatial.quads(cam, fr, found)
+        finally:
+            fr.base = held
+        native = self.native and getattr(_nat, 'raster_voxels', None)
+        draw = native or _spatial.raster
+        hits = draw(faces, cam.cx, cam.cy, cam.a, cam.zoom, cam.f, cam.near, cam.far, cam.view)
+        if not hits:
+            return
+        planes = [plane for _, plane in layers]
+        if shaded and not t.billboard:
+            flat = faced and not fr.spun and not t.rotation % 360 and t._flip is None
+            pivot = fr.pivot if fr.spun else (t.parts()[1] if flat else None)
+            for number, (offset, plane) in enumerate(layers):
+                origin = list(t._p)
+                if not fr.spun:
+                    origin[0] += t.vx
+                    origin[1] += t.vy
                 for k, value in enumerate(offset):
                     origin[k] += value
-                if shaded:
-                    place = None
-                    if flat:
-                        place = self.placer(sc, t, origin, offset, pivot, [], True)
-                    plane = self.shade(sc, t, plane, origin, place)
-                buf.plane(origin, plane, offset)
-            return
-        text = t._shown()
-        if not text:
-            return
-        plane = {}
-        for r, row in enumerate(_cells.parse(text)):
-            for c, cell in enumerate(row):
-                if t.spaces or not _cells.blank(cell):
-                    plane[c, r] = cell
-        origin = list(p)
-        origin[0] += t.vx
-        origin[1] += t.vy
-        buf.plane(origin, plane)
-
-    def turned(self, sc, t, cam, buf, shaded, faced=False):
-        p = t._p
-        layers, pivot = t.parts()
-        spun = t.spun()
-        for offset, plane in layers:
-            origin = list(p)
-            for k, value in enumerate(offset):
-                origin[k] += value
-            if shaded:
-                plane = self.shade(sc, t, plane, origin, self.placer(sc, t, origin, offset, pivot, spun, faced))
-            base, dcv, drv = cam.rig(origin, spun, pivot)
-            buf.splat(plane, base, dcv, drv, offset)
+                place = None
+                if fr.spun:
+                    place = self.placer(sc, t, origin, offset, pivot, fr.spun, faced)
+                elif flat and t._sprite is not None:
+                    place = self.placer(sc, t, origin, offset, pivot, [], True)
+                if t._sprite is not None or fr.spun:
+                    planes[number] = self.shade(sc, t, plane, origin, place)
+        cells = [planes[number].get(spot) or layers[number][1][spot] for number, spot in found.keys]
+        buf.put(hits, cells)
 
     @staticmethod
     def placer(sc, t, origin, offset, pivot, spun, faced):

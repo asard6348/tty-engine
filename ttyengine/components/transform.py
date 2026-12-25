@@ -64,10 +64,11 @@ class transform(_change_callback, _lerpable, _keyed):
         'flip',
         'shadow',
         'show', 'spaces', 'z',
+        'billboard',
     ]
     _default = True
     _settings = ('x', 'y', 'text', 'rtext', 'htext', 'rotation', 'aspect', 'fg', 'bg', 'alpha', 'bgalpha',
-                 'flip', 'shadow', 'show', 'spaces', 'z')
+                 'flip', 'shadow', 'show', 'spaces', 'z', 'billboard')
 
     def __init__(self, obj, **kwargs):
         self.obj = obj
@@ -86,6 +87,7 @@ class transform(_change_callback, _lerpable, _keyed):
         held = kwargs.get('sprite')
         self._sprite = held if isinstance(held, _sprite.sprite) else None
         self.projected = kwargs.get('projected', True) is not False
+        self.billboard = bool(kwargs.get('billboard', False))
         self._turns = {}
         raw = kwargs.get('text', '')
         if self._sprite is not None and not raw:

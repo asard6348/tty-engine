@@ -5,13 +5,9 @@ os.environ.setdefault("COLUMNS", "100")
 os.environ.setdefault("LINES", "40")
 
 from test_projection import make_scene, shown
-from types import SimpleNamespace
 
 from ttyengine import projection
 from ttyengine.ascii_styler import Shapes, Styler
-
-
-VIEW = (0, 0, 20, 20)
 
 
 def gaps(found):
@@ -101,7 +97,7 @@ class RenderedHoleTests(unittest.TestCase):
         sc.camera.lens.perspective = 0
         sc.camera.transform.yrotation = 90
         found = shown(sc)
-        self.assertEqual(found, {(11, 31): 'a', (11, 32): 'b', (11, 33): 'b', (11, 34): 'c', (11, 35): 'c'})
+        self.assertEqual(found, {(11, 30): 'a', (11, 31): 'a', (11, 32): 'b', (11, 33): 'b', (11, 34): 'c', (11, 35): 'c'})
 
     def test_spaced_layers_stay_separate(self):
         sc, _ = build(Styler.sprite(['a', 'b', 'c'], step=2))
@@ -293,215 +289,10 @@ class RenderedHoleTests(unittest.TestCase):
         solid_sc, solid = build(Shapes.block((10, 10, 10), char='#', filled=True))
         solid_sc.camera.transform.yrotation, solid_sc.camera.transform.xrotation = 33, 21
         solid_sc.camera.follow(solid)
-        self.assertLess(len(found), len(shown(solid_sc)) // 2)
+        self.assertLess(len(found), len(shown(solid_sc)) * 2 // 3)
 
 
-class BufferTests(unittest.TestCase):
-    def test_bridges_fill_one_cell_gaps_between_neighbouring_layers(self):
-        near = ((1, 1.0),)
-        lat = {(0,): {(0, 0): (3.5, 3.5, 1.0, 'a', 0.0)}, (1,): {(0, 0): (3.5, 5.5, 2.0, 'b', 0.0)}}
-        cells = {}
-        projection._bridges(lat, cells, 2, near, VIEW)
-        self.assertEqual(cells, {(3, 4): (2.0, 'b', 0.0)})
-        cells = {(3, 4): (1.0, 'x', 0.0)}
-        projection._bridges(lat, cells, 2, near, VIEW)
-        self.assertEqual(cells, {(3, 4): (2.0, 'b', 0.0)})
-        cells = {(3, 4): (5.0, 'x', 0.0)}
-        projection._bridges(lat, cells, 2, near, VIEW)
-        self.assertEqual(cells, {(3, 4): (5.0, 'x', 0.0)})
-
-    def test_bridges_ignore_gaps_that_are_not_single_cells(self):
-        near = ((1, 1.0),)
-        cases = (
-            ({(0, 0): (3.5, 3.5, 1.0, 'a', 0.0)}, {(0, 0): (3.5, 8.5, 2.0, 'b', 0.0)}),
-            ({(0, 0): (3.5, 3.5, 1.0, 'a', 0.0)}, {(0, 0): (3.5, 4.5, 2.0, 'b', 0.0)}),
-            ({(0, 0): (3.5, 3.5, 1.0, 'a', 0.0)}, {(2, 0): (3.5, 5.5, 2.0, 'b', 0.0)}),
-            ({(0, 0): (3.5, 3.5, 1.0, 'a', 0.0)}, {(0, 0): (3.5, 9.5, 2.0, 'b', 0.0)}),
-        )
-        for first, second in cases:
-            cells = {}
-            projection._bridges({(0,): first, (1,): second}, cells, 2, near, VIEW)
-            self.assertEqual(cells, {})
-        cells = {}
-        projection._bridges({(): {(0, 0): (3.5, 3.5, 1.0, 'a', 0.0)}}, cells, 2, (), VIEW)
-        self.assertEqual(cells, {})
-
-    def test_sweep_covers_the_whole_footprint_between_two_cells(self):
-        geo = (1.0, 0.0, 0.0, 1.0, 1.0, 1.0, False, 0.0)
-        a = (3.5, 3.5, 1.0, 'a', 0.0)
-        b = (3.5, 7.5, 2.0, 'b', 0.0)
-        cells = {}
-        projection._sweep(a, b, cells, 5, VIEW, set(), geo)
-        rows = {r for r, _ in cells}
-        cols = {c for _, c in cells}
-        self.assertEqual(rows, {2, 3, 4})
-        self.assertEqual(cols, set(range(2, 9)))
-
-    def test_sweep_keeps_nearer_cells(self):
-        geo = (1.0, 0.0, 0.0, 1.0, 0.5, 0.5, False, 0.0)
-        a = (3.5, 3.5, 1.0, 'a', 0.0)
-        b = (3.5, 6.5, 1.0, 'b', 0.0)
-        cells = {(3, 4): (9.0, 'n', 0.0), (3, 5): (0.5, 'f', 0.0)}
-        projection._sweep(a, b, cells, 5, VIEW, set(), geo)
-        self.assertEqual(cells[(3, 4)], (9.0, 'n', 0.0))
-        self.assertEqual(cells[(3, 5)][1], 'b')
-
-    def test_sweep_ignores_cells_that_already_touch(self):
-        geo = (1.0, 0.0, 0.0, 1.0, 0.5, 0.5, False, 0.0)
-        cells = {}
-        projection._sweep((3.5, 3.5, 1.0, 'a', 0.0), (3.5, 4.5, 1.0, 'b', 0.0), cells, 5, VIEW, set(), geo)
-        self.assertEqual(cells, {})
-
-    def test_sweep_follows_a_tilted_cell(self):
-        geo = (1.0, 0.5, 0.0, 1.0, 1.0, 1.0, True, 0.0)
-        a = (5.5, 3.5, 1.0, 'a', 0.0)
-        b = (5.5, 7.5, 1.0, 'b', 0.0)
-        cells = {}
-        projection._sweep(a, b, cells, 5, VIEW, set(), geo)
-        self.assertTrue({(5, 4), (5, 5), (5, 6)} <= set(cells))
-        self.assertTrue(all(2 <= r <= 8 for r, _ in cells))
-
-    def test_links_join_neighbours_in_one_plane(self):
-        rec = {(0, 0): (3.5, 3.5, 1.0, 'a', 0.0), (1, 0): (3.5, 5.5, 1.0, 'b', 0.0)}
-        cells = {}
-        projection._links(rec, cells, 2, VIEW)
-        self.assertEqual(cells, {(3, 4): (1.0, 'b', 0.0)})
-
-    def test_links_follow_diagonals(self):
-        for far in ((1, 1), (1, -1)):
-            rec = {(0, 0): (3.5, 3.5, 1.0, 'a', 0.0), far: (3.5 + 2 * far[1], 5.5, 1.0, 'b', 0.0)}
-            cells = {}
-            projection._links(rec, cells, 2, VIEW)
-            self.assertEqual(len(cells), 1, far)
-
-    def test_links_skip_cells_that_are_not_neighbours(self):
-        rec = {(0, 0): (3.5, 3.5, 1.0, 'a', 0.0), (2, 0): (3.5, 5.5, 1.0, 'b', 0.0)}
-        cells = {}
-        projection._links(rec, cells, 2, VIEW)
-        self.assertEqual(cells, {})
-
-    def test_links_cross_gaps_wider_than_the_view_is_clipped_to_it(self):
-        rec = {(0, 0): (3.5, -40.5, 1.0, 'a', 0.0), (1, 0): (3.5, 60.5, 2.0, 'b', 0.0)}
-        cells = {}
-        projection._links(rec, cells, 400, VIEW)
-        self.assertEqual({c for _, c in cells}, set(range(0, 20)))
-        self.assertEqual({r for r, _ in cells}, {3})
-
-    def test_links_ignore_segments_that_miss_the_view(self):
-        rec = {(0, 0): (30.5, -40.5, 1.0, 'a', 0.0), (1, 0): (30.5, 60.5, 2.0, 'b', 0.0)}
-        cells = {}
-        projection._links(rec, cells, 400, VIEW)
-        self.assertEqual(cells, {})
-
-    def test_links_leave_far_apart_neighbours_alone(self):
-        rec = {(0, 0): (3.5, 3.5, 1.0, 'a', 0.0), (1, 0): (3.5, 12.5, 1.0, 'b', 0.0)}
-        cells = {}
-        projection._links(rec, cells, 3, VIEW)
-        self.assertEqual(cells, {})
-
-    def test_a_single_layer_is_linked_but_never_hole_filled(self):
-        ring = {(0, 1): (1, 'u', 0), (2, 1): (1, 'd', 0), (1, 0): (1, 'l', 0), (1, 2): (1, 'r', 0)}
-        rec = {(0, 0): (3.5, 3.5, 1.0, 'a', 0.0), (1, 0): (3.5, 5.5, 1.0, 'b', 0.0)}
-        buf = projection.depthbuffer(SimpleNamespace(view=(0, 0, 20, 20)))
-        buf.cells.update(ring)
-        buf.open()
-        buf.lat.update({(): rec})
-        buf.own.update(ring)
-        buf.close()
-        self.assertIn((3, 4), buf.cells)
-        self.assertNotIn((1, 1), buf.cells)
-
-    def test_bridges_join_cells_that_only_touch_diagonally(self):
-        near = ((1, 1.0),)
-        first = {(0, 0): (3.5, 3.5, 1.0, 'a', 0.0)}
-        for key in ((1, 0), (0, 1), (-1, 0), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1)):
-            cells = {}
-            projection._bridges({(0,): first, (1,): {key: (3.5, 5.5, 2.0, 'b', 0.0)}}, cells, 2, near, VIEW)
-            self.assertEqual(cells, {(3, 4): (2.0, 'b', 0.0)}, key)
-
-    def test_bridges_prefer_the_cell_with_the_same_key(self):
-        near = ((1, 1.0),)
-        lat = {(0,): {(0, 0): (3.5, 3.5, 1.0, 'a', 0.0)},
-               (1,): {(0, 0): (3.5, 5.5, 2.0, 'b', 0.0), (1, 0): (9.5, 9.5, 2.0, 'c', 0.0)}}
-        cells = {}
-        projection._bridges(lat, cells, 2, near, VIEW)
-        self.assertEqual(cells, {(3, 4): (2.0, 'b', 0.0)})
-
-    def test_bridges_follow_layers_only_when_they_are_close(self):
-        lat = {(0,): {(0, 0): (3.5, 3.5, 1.0, 'a', 0.0)}, (1,): {(0, 0): (3.5, 5.5, 2.0, 'b', 0.0)}}
-        cells = {}
-        projection._bridges(lat, cells, 2, ((2, 1.0),), VIEW)
-        self.assertEqual(len(cells), 1)
-        cells = {}
-        projection._bridges(lat, cells, 2, ((2, 2.0),), VIEW)
-        self.assertEqual(cells, {})
-
-    def test_bridges_stay_inside_the_view(self):
-        lat = {(0,): {(0, 0): (3.5, -0.5, 1.0, 'a', 0.0)}, (1,): {(0, 0): (3.5, 1.5, 2.0, 'b', 0.0)}}
-        cells = {}
-        projection._bridges(lat, cells, 2, ((1, 1.0),), VIEW)
-        self.assertEqual(cells, {(3, 0): (2.0, 'b', 0.0)})
-        cells = {}
-        projection._bridges(lat, cells, 2, ((1, 1.0),), (1, 0, 20, 20))
-        self.assertEqual(cells, {})
-        lat = {(0,): {(0, 0): (19.5, 3.5, 1.0, 'a', 0.0)}, (1,): {(0, 0): (21.5, 3.5, 2.0, 'b', 0.0)}}
-        cells = {}
-        projection._bridges(lat, cells, 2, ((1, 1.0),), VIEW)
-        self.assertEqual(cells, {})
-
-    def test_holes_need_all_four_neighbours(self):
-        cells = {(0, 1): (1, 'u', 0), (2, 1): (3, 'd', 0), (1, 0): (2, 'l', 0), (1, 2): (1, 'r', 0)}
-        self.assertEqual(projection._holes(set(cells), cells), [((1, 1), (3, 'd', 0))])
-        cells.pop((1, 2))
-        self.assertEqual(projection._holes(set(cells), cells), [])
-        self.assertEqual(projection._holes({(0, 0)}, {(0, 0): (1, 'a', 0)}), [])
-
-    def test_holes_fill_slits_two_cells_long(self):
-        flat = {(0, 1): (1, 'u', 0), (0, 2): (2, 'v', 0), (2, 1): (1, 'd', 0), (2, 2): (1, 'e', 0),
-                (1, 0): (1, 'l', 0), (1, 3): (1, 'r', 0)}
-        spots = sorted(spot for spot, _ in projection._holes(set(flat), flat))
-        self.assertEqual(spots, [(1, 1), (1, 2)])
-        tall = {(0, 1): (1, 'u', 0), (3, 1): (1, 'd', 0), (1, 0): (1, 'l', 0), (2, 0): (1, 'm', 0),
-                (1, 2): (1, 'r', 0), (2, 2): (1, 's', 0)}
-        spots = sorted(spot for spot, _ in projection._holes(set(tall), tall))
-        self.assertEqual(spots, [(1, 1), (2, 1)])
-
-    def test_slits_open_on_one_side_stay_open(self):
-        tall = {(0, 1): (1, 'u', 0), (1, 0): (1, 'l', 0), (2, 0): (1, 'm', 0), (1, 2): (1, 'r', 0), (2, 2): (1, 's', 0)}
-        self.assertEqual(projection._holes(set(tall), tall), [])
-
-    def test_closing_fills_holes_only_between_layers(self):
-        ring = {(0, 1): (1, 'u', 0), (2, 1): (1, 'd', 0), (1, 0): (1, 'l', 0), (1, 2): (1, 'r', 0)}
-        for layers, filled in (({(0,): {}, (1,): {}}, True), ({(0,): {}}, False)):
-            buf = projection.depthbuffer(SimpleNamespace(view=(0, 0, 10, 10)))
-            buf.cells.update(ring)
-            buf.open({2: 1.0})
-            buf.lat.update(layers)
-            buf.own.update(ring)
-            buf.close()
-            self.assertEqual((1, 1) in buf.cells, filled)
-
-    def test_filling_never_covers_a_nearer_cell(self):
-        ring = {(0, 1): (1, 'u', 0), (2, 1): (1, 'd', 0), (1, 0): (1, 'l', 0), (1, 2): (1, 'r', 0)}
-        buf = projection.depthbuffer(SimpleNamespace(view=(0, 0, 10, 10)))
-        buf.cells.update(ring)
-        buf.cells[(1, 1)] = (9.0, 'near', 0.0)
-        buf.open({2: 1.0})
-        buf.lat.update({(0,): {}, (1,): {}})
-        buf.own.update(ring)
-        buf.close()
-        self.assertEqual(buf.cells[(1, 1)], (9.0, 'near', 0.0))
-
-    def test_other_objects_do_not_count_as_neighbours(self):
-        ring = {(0, 1): (1, 'u', 0), (2, 1): (1, 'd', 0), (1, 0): (1, 'l', 0), (1, 2): (1, 'r', 0)}
-        buf = projection.depthbuffer(SimpleNamespace(view=(0, 0, 10, 10)))
-        buf.cells.update(ring)
-        buf.open({2: 1.0})
-        buf.lat.update({(0,): {}, (1,): {}})
-        buf.own.update([(0, 1), (2, 1), (1, 0)])
-        buf.close()
-        self.assertNotIn((1, 1), buf.cells)
-
+class SurfaceTests(unittest.TestCase):
     def test_blank_cells_of_a_sprite_are_never_filled(self):
         rows = ['# # # #', ' # # # ', '# # # #', ' # # # ']
         sc = make_scene()
@@ -513,26 +304,12 @@ class BufferTests(unittest.TestCase):
 
 
 class OffScreenTests(unittest.TestCase):
-    def test_no_own_cells_means_no_holes(self):
-        self.assertEqual(projection._holes(set(), {}), [])
-
     def test_layers_entirely_off_screen_render_nothing(self):
         for x in (10000, -10000):
             sc = make_scene()
             sc.camera.lens.perspective = 40
             sc.obj().create(sprite=Styler.sprite(['ab\ncd'] * 3), x=x, y=10, z=2)
             self.assertEqual(shown(sc), {})
-
-    def test_closing_a_buffer_with_only_clipped_layers(self):
-        sc = make_scene()
-        sc.camera.lens.perspective = 40
-        cam = projection.Projector(sc, (0, 0, 20, 20))
-        buf = projection.depthbuffer(cam)
-        buf.open({0: 1})
-        for z in (0, 1, 2):
-            buf.plane([10000, 5, z], {(0, 0): ('x', '')}, (z,))
-        buf.close()
-        self.assertEqual(buf.cells, {})
 
     def test_a_visible_neighbour_still_draws(self):
         sc = make_scene()

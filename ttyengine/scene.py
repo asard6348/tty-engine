@@ -6,6 +6,7 @@ from .debug import Debugger
 from . import ansi
 from . import axes as _ax
 from . import sprite as _sprite
+from . import spatial as _spatial
 from . import region as _regions
 from . import components as _components
 from .ascii_styler import Styler
@@ -217,7 +218,7 @@ class obj:
             return _attrs['x'] if ok else None
         if key == 'sprite':
             return _attrs['x'] if isinstance(value, _sprite.sprite) else None
-        if key == 'projected':
+        if key in ('projected', 'billboard'):
             return _attrs['x'] if isinstance(value, bool) else None
         index = self.scene._axes.index
         if key in index:
@@ -698,10 +699,21 @@ class Scene:
 
     def projected(self):
         camera = self.camera
-        if camera.lens._perspective or camera.lens._far or camera.transform._turns or self.fog._distance:
+        if camera.lens._perspective or camera.lens._far or camera.lens._zoom != 1.0 or camera.transform._turns or self.fog._distance:
             return True
         spun = self._spun
         return bool(spun) and any([t._turns for t in spun])
+
+    def raycast(self, origin, direction=None, to=None, distance=None, ignore=(), where=None, every=False):
+        return _spatial.raycast(self.camera.projector(), self.objs, origin, direction, to, distance, ignore, where, every)
+
+    def pick(self, column, row, ignore=(), where=None, every=False):
+        cam = self.camera.projector()
+        origin, direction = _spatial.screenray(cam, column, row)
+        return _spatial.raycast(cam, self.objs, origin, direction, None, None, ignore, where, every)
+
+    def overlap(self, center, radius, ignore=(), where=None):
+        return _spatial.overlap(self.camera.projector(), self.objs, center, radius, ignore, where)
 
     def iround(self, x):
         return int((x + 0.5) // 1)

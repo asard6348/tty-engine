@@ -1,4 +1,7 @@
+from .. import axes as _ax
+from .. import sprite as _sprite
 from .shared import _SHAPES, _footprint
+from .volume import _footprint as _ball
 from .inherit import _lerpable
 from .transform import transform
 
@@ -27,6 +30,7 @@ class pen(_lerpable):
         self._oy = 0
         self._pcut = None
         self._cut_walls = {}
+        self._solid = None
 
     @property
     def radius(self):
@@ -58,6 +62,11 @@ class pen(_lerpable):
     def down(self, x=None, y=None, char=None, **kwargs):
         if self.active:
             return self.current_obj
+        if isinstance(x, (tuple, list)):
+            if len(x) > 2:
+                return self._deepdown(tuple(x), y if char is None else char, kwargs)
+            x, y = x
+        self._solid = None
         self.active = True
         self._pixels = {}
         if x is not None: self.x = x
@@ -78,7 +87,51 @@ class pen(_lerpable):
             self._rebuild()
         return self.current_obj
 
+    def _deepdown(self, point, char, kwargs):
+        n = self.scene._axes.n
+        if len(point) > n:
+            raise ValueError('a point takes at most %d values, got %d' % (n, len(point)))
+        self.active = True
+        self._solid = tuple([round(v) for v in point])
+        self._px = self._solid
+        self.x, self.y = point[0], point[1]
+        self._pchar = char or self.char
+        self._pixels = {}
+        self._dab(self._solid)
+        for key, value in zip(_ax.NAMES, self._solid):
+            kwargs.setdefault(key, value)
+        kwargs.setdefault('text', self._pchar)
+        self.current_obj = self.scene.obj().create(**kwargs)
+        self._rebuild()
+        return self.current_obj
+
+    def _dab(self, point):
+        rel = [p - o for p, o in zip(point, self._solid)]
+        for offset in _ball(self._radius, self.obj.transform.aspect, len(self._solid), self._shape):
+            self._pixels[tuple([a + b for a, b in zip(rel, offset)])] = self._pchar
+
+    @staticmethod
+    def _segment(a, b):
+        steps = max([abs(y - x) for x, y in zip(a, b)])
+        if not steps:
+            return [b]
+        return [tuple([x + (2 * (y - x) * i + steps) // (2 * steps) for x, y in zip(a, b)]) for i in range(steps + 1)]
+
+    def _deepbuild(self):
+        dims = len(self._solid)
+        keys = [(k[0], -k[1]) + k[2:] for k in self._pixels]
+        low = [min([k[i] for k in keys]) for i in range(dims)]
+        cells = {}
+        for key, char in zip(keys, self._pixels.values()):
+            cells[tuple([v - m for v, m in zip(key, low)])] = (char, '')
+        counts = [max([k[i] for k in cells]) + 1 for i in range(dims)]
+        t = self.current_obj.transform
+        t.sprite = _sprite._assemble(cells, tuple(range(2, dims)), counts[2:], [1] * (dims - 2), counts[0], counts[1], False)
+        t.pos = [self._solid[0] + low[0], self._solid[1] - low[1]] + [self._solid[k] + low[k] for k in range(2, dims)]
+
     def trail(self):
+        if self._solid is not None:
+            return [tuple([a + b for a, b in zip(self._solid, key)]) for key in self._pixels]
         return [(self._ox + x, self._oy + y) for (x, y) in self._pixels]
 
     def commit(self, **kwargs):
@@ -100,7 +153,24 @@ class pen(_lerpable):
         self.current_obj = None
         self._pixels = {}
 
-    def move(self, x, y, rebuild=True):
+    def move(self, x, y=None, rebuild=True):
+        if isinstance(x, (tuple, list)):
+            if self._solid is None:
+                x, y = x[0], x[1]
+            else:
+                if isinstance(y, bool):
+                    rebuild = y
+                point = tuple([round(v) for v in x]) + self._px[len(x):]
+                self.x, self.y = x[0], x[1]
+                if self.active:
+                    for spot in self._segment(self._px, point[:len(self._solid)]):
+                        self._dab(spot)
+                    self._px = point[:len(self._solid)]
+                    if rebuild:
+                        self._rebuild()
+                return
+        elif self._solid is not None:
+            return self.move((x, y), rebuild)
         self.x = x
         self.y = y
         if self.active:
@@ -158,6 +228,9 @@ class pen(_lerpable):
     def _rebuild(self):
         if not self._pixels or self.current_obj is None or self.current_obj not in self.scene.objs:
             return
+        if self._solid is not None:
+            self._deepbuild()
+            return
 
         xs = [p[0] for p in self._pixels]
         ys = [p[1] for p in self._pixels]
@@ -176,8 +249,12 @@ class pen(_lerpable):
         t.y = self._oy + max_y
         t.text = '\n'.join(rows)
 
-    def cut(self, wx, wy, r=0, when=True, shape=None):
+    def cut(self, wx, wy=None, r=0, when=True, shape=None):
         shape = self._shape if shape is None else shape
+        if isinstance(wx, (tuple, list)):
+            if len(wx) > 2:
+                return self._deepcut(tuple(wx), r, when, shape)
+            wx, wy = wx
         end = (round(wx), round(wy))
         start = self._pcut if self._pcut is not None else end
         self._pcut = end
@@ -200,6 +277,20 @@ class pen(_lerpable):
                         cut = True
         return cut
 
+    def _deepcut(self, point, r, when, shape):
+        end = tuple([round(v) for v in point])
+        start = self._pcut if self._pcut is not None and len(self._pcut) == len(end) else end
+        self._pcut = end
+        path = self._segment(start, end)
+        cut = False
+        for o in list(self.scene.objs):
+            if o is self.obj or not hasattr(o, 'transform') or not (when(o) if callable(when) else when):
+                continue
+            if o.transform.volume.cutpoints(path, r=max(1, r), shape=shape):
+                self._cut_walls.setdefault(id(o), (o, None))
+                cut = True
+        return cut
+
     def cutcommit(self, r=0, callback=None, diagonal=True, keep=False, **kwargs):
         cut_objs = []
         for o, wall_pixels in list(self._cut_walls.values()):
@@ -209,7 +300,8 @@ class pen(_lerpable):
             if r == 0 and wall_pixels:
                 o.transform.splitat(wall_pixels, callback=callback, diagonal=diagonal)
             else:
-                o.transform.split(callback=callback, diagonal=diagonal)
+                t = o.transform
+                (t.volume if t.sprite is not None else t).split(callback=callback, diagonal=diagonal)
             cut_objs.append(o)
         self._cut_walls = {}
         if not keep:

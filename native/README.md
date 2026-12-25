@@ -80,6 +80,7 @@ and lets live scenes fall back to Python for the following ticks.
 | Compositor mirror | `native/src/canvas.rs` | per-object screen state, polled through `_rev`; moved objects with plain text, no tint and no lighting are updated by `store_move` without any per-object Python |
 | Light shading | `native/src/shade.rs` | the per-cell part of `shade` and `_shadowed` (flat scenes, no alpha colours) |
 | Rotation rasterizer | `native/src/raster.rs` | one `transform.rotate` miss |
+| Projected faces | `native/src/voxel.rs` | the per-cell sampling of the faces of one object in a projected scene |
 | Physics step | `native/src/world.rs` | mirrors body state, runs sweep, collisions, solver, depenetration and probe; a tick steps every moving body and writes the results back in one call (`World.step_run`); rotation runs in Python between the two native phases |
 
 Falls back to Python per body, per frame, when a body needs a touch callback that is not marked `pure`,

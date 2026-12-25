@@ -690,6 +690,64 @@ scene.fog.start = 40
 scene.fog.color = (10, 10, 40)    # default: the scene background
 ```
 
+**Orbiting and moving the camera.**
+
+```python
+scene.camera.orbit(ship, yaw=5, pitch=2)        # turn around a focus and keep it in the middle
+scene.camera.orbit((10, 0, 4), yaw=5, recenter=False)   # turn around a point that stays where it is on screen
+scene.camera.orbit(ship, distance=40)           # set the eye distance while orbiting
+scene.camera.lookfrom((0, 20, 60), ship)        # put the eye at a point, looking at a target
+scene.camera.aim(yaw=30, pitch=20)              # set absolute angles, with no roll unless given
+scene.camera.move(right=1, up=0, forward=2)     # move along the view's own axes, in world units
+scene.camera.focal = ship                       # move the focus without turning
+right, up, forward = scene.camera.basis()
+scene.camera.eye                                # eye position, or None without perspective
+scene.camera.lens.fov = 60                      # vertical field of view, another way to set perspective
+scene.camera.lens.zoom = 2                      # magnification
+```
+
+`orbit()` turns yaw about the scene's `y` axis and pitch about the camera's own `x` axis. A target is an object or a point. To zoom in perspective without moving the eye, use `lens.zoom`; changing `lens.perspective` or `lens.fov` moves the eye.
+
+**Raycasting and picking.**
+
+```python
+hit = scene.raycast((0, 0, 40), (0, 0, -1))                 # origin and direction
+hit = scene.raycast(gun.transform.pos, to=enemy.transform.pos, ignore=[gun])
+hits = scene.raycast(origin, direction, distance=50, every=True)   # every object on the way, nearest first
+hit = scene.pick(column, row)                               # what is under a screen cell, such as the mouse
+near = scene.overlap((10, 0, 0), 5, where=lambda o: o is not hero)   # objects within a radius
+
+if hit:
+    hit.obj, hit.point, hit.distance, hit.normal, hit.cell, hit.coord
+
+scene.camera.ray(column, row)               # (origin, direction) of the ray through a screen cell
+scene.camera.world(column, row, depth=0)    # the point under a screen cell on the plane z=depth
+scene.camera.screen((x, y, z))              # (column, row, scale), or None behind the eye
+```
+
+Points are in world units (`x` and `y` in cells), with one value per axis; missing values are taken from the camera. Directions are in the same units, and `distance` is measured with `x` scaled by `aspect`. `hit.cell` is the world cell that was hit and `hit.coord` the cell of the object's text or sprite. Rays test the drawn cells of every shown object, treat `z` as a real depth even in a flat scene, and skip `projected=False` objects.
+
+**Billboards.** `scene.obj().create('(o)', 0, 0, billboard=True)` keeps an object facing the camera, for items, labels and characters in a 3D scene. Billboards are not lit.
+
+**Drawing and cutting in depth.**
+
+```python
+pen = cursor.add('pen', penchar='#')
+stroke = pen.down((0, 0, 0))        # a point with three or more values draws a sprite
+pen.move((4, -2, 6))
+pen.up()
+
+pen.cut((2, -2, 0), r=2)            # remove cells along a path through the axes
+pen.cut((2, -2, 5), r=2)
+pen.cutcommit()                     # split what came apart
+
+hit = scene.pick(mouse_x, mouse_y)  # combine with picking to draw on a surface
+if hit:
+    pen.down(hit.point)
+```
+
+**How projected scenes are drawn.** A sprite whose layers are at most one unit apart is a solid: only the faces next to an empty cell are drawn, faces turned away from the eye are skipped, and each screen cell takes the nearest face under its centre. Layers farther apart and plain text are flat sheets. Objects outside the view are skipped before any of this work, and geometry is cut at `lens.near`. The same step runs in the native core when it is available.
+
 `lens.near` hides the parts of an object that are inside or right in front of the eye, which would otherwise be magnified so much that they smear over the screen. Distance for `lens.far` and fog is measured from the camera point in every axis. These settings are per scene; share them with `sharevar` if other clients need them.
 
 **Collisions along an extra axis.** `scene.physics.solidaxes = ('w',)` makes those axes part of collisions (empty by default, so nothing changes). Bodies then collide only where they overlap on every solid axis, each cell being one unit thick, and their cells also meet in `x` and `y`. Velocity and gravity along a solid axis are swept with collisions, fire `ontouch` and rebound with `bounciness` and mass. Since `z` is also the automatic draw order, give objects explicit `z` values before making it solid. Scenes with solid axes use the Python physics path.
