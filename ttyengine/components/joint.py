@@ -624,10 +624,10 @@ class joint(_lerpable, _keyed):
                 self._preset = None
         spec.update(settings)
         for key in spec:
-            if key not in _PARAMS and key != 'jradius':
+            if key not in _PARAMS:
                 raise KeyError('unknown joint setting: ' + str(key))
         for key, value in spec.items():
-            setattr(self, 'radius' if key == 'jradius' else key, value)
+            setattr(self, key, value)
         return self
 
     def attach(self, item, preset=None, link_collide=_KEEP, at=None, **settings):
@@ -648,7 +648,7 @@ class joint(_lerpable, _keyed):
         if at is not None:
             if id(item) not in self._edges:
                 self._connect(item)
-            self.anchor_at(item, at)
+            self.anchorat(item, at)
             item.joint._realign(self._edges[id(item)])
         elif id(item) not in self._edges:
             self._joints.append(item)
@@ -693,7 +693,7 @@ class joint(_lerpable, _keyed):
         edge.rewire()
         return edge
 
-    def anchor_at(self, item, point):
+    def anchorat(self, item, point):
         # join self and item at one world point: the anchor sits on self and the pin on item,
         # so the pair meets at that point (e.g. the edge of two sticks) instead of at item's centre
         edge = self._edges.get(id(item))
@@ -848,14 +848,6 @@ class joint(_lerpable, _keyed):
         return parts
 
     @property
-    def jradius(self):
-        return self.radius
-
-    @jradius.setter
-    def jradius(self, value):
-        self.radius = value
-
-    @property
     def joints(self):
         return self._joints
 
@@ -899,7 +891,7 @@ class joint(_lerpable, _keyed):
     def offbreak(self, cb):
         self._onbreak = [f for f in self._onbreak if f is not cb]
 
-    def on_discard(self):
+    def _ondiscard(self):
         self.t.offchange(self._pcb)
         self.obj._ghosts[:] = [g for g in self.obj._ghosts if g is not self._ghostcb]
         for edge in list(self._edges.values()):

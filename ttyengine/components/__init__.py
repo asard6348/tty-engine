@@ -1,7 +1,7 @@
 #_owned - list of owned variables which will be inspected upon obj().create()
 #_required - list of required components to be included upon obj().create()
 #_default - bool of the component auto-inclusion upon obj().create()
-#def on_discard() - function that will be called upon obj().discard()
+#def _ondiscard() - function that will be called upon obj().discard()
 
 from .inherit import _metainit, _change_callback, _lerpable, _keyed
 from .transform import transform

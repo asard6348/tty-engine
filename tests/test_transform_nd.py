@@ -305,7 +305,7 @@ class SplitTests(unittest.TestCase):
         before = parent.transform.volume.cells()
         walls = {c for c in parent.transform._sprite.cells if c[0] == 1}
         got = []
-        parent.transform.volume.split_at(walls, lambda parts: got.extend(parts))
+        parent.transform.volume.splitat(walls, lambda parts: got.extend(parts))
         self.assertEqual(len(got), 2)
         self.assertEqual(sorted([len(p.transform.volume.cells()) for p in got]), [9, 18])
         self.assertEqual(set().union(*[p.transform.volume.cells() for p in got]), before)
@@ -314,7 +314,7 @@ class SplitTests(unittest.TestCase):
         sc = make_scene()
         parent = sc.obj().create(sprite=block(), x=0, y=0, z=0)
         called = []
-        parent.transform.volume.split_at([(40, 40, 40)], lambda parts: called.append(parts))
+        parent.transform.volume.splitat([(40, 40, 40)], lambda parts: called.append(parts))
         self.assertEqual(called, [[parent]])
 
     def test_split_rotated_pieces_land_in_place(self):

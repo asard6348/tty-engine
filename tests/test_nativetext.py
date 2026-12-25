@@ -52,9 +52,9 @@ class TextParityTests(unittest.TestCase):
         for _ in range(4000):
             text = sample(rng)
             self.t.__dict__["_parse_pixels_key"] = None
-            fast = self.t.parse_pixels(text)
+            fast = self.t._parse_pixels(text)
             self.t.__dict__["_parse_pixels_key"] = None
-            slow = self.pure(lambda: self.t.parse_pixels(text))
+            slow = self.pure(lambda: self.t._parse_pixels(text))
             self.assertEqual(fast, slow, repr(text))
             self.assertEqual(list(fast), list(slow), repr(text))
             seen += len(fast)
@@ -117,9 +117,9 @@ class TextParityTests(unittest.TestCase):
         try:
             text = "<\x1b[31m>ab<\x1b[0m>c"
             self.t.__dict__["_parse_pixels_key"] = None
-            fast = self.t.parse_pixels(text)
+            fast = self.t._parse_pixels(text)
             self.t.__dict__["_parse_pixels_key"] = None
-            self.assertEqual(fast, self.pure(lambda: self.t.parse_pixels(text)))
+            self.assertEqual(fast, self.pure(lambda: self.t._parse_pixels(text)))
         finally:
             ansi.set_wrapper("", "")
 
@@ -129,9 +129,9 @@ class TextParityTests(unittest.TestCase):
         slow = self.pure(lambda: comp_mod.Compositor.parse(self.scene, text, True))
         self.assertEqual(fast, slow)
         self.t.__dict__["_parse_pixels_key"] = None
-        a = self.t.parse_pixels(text)
+        a = self.t._parse_pixels(text)
         self.t.__dict__["_parse_pixels_key"] = None
-        self.assertEqual(a, self.pure(lambda: self.t.parse_pixels(text)))
+        self.assertEqual(a, self.pure(lambda: self.t._parse_pixels(text)))
 
 
 if __name__ == "__main__":

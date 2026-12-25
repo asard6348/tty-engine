@@ -89,7 +89,7 @@ def _transform_spec():
              'flip', 'shadow', 'show', 'spaces', 'z')
     ctor = {'x': 'x', 'y': 'y', 'rotation': 'rotation', 'aspect': 'aspect', 'fg': 'fg', 'bg': 'bg',
             'alpha': 'alpha', 'bgalpha': 'bgalpha', 'flip': 'flip', 'shadow': 'shadow', 'show': 'show',
-            'spaces': 'renderspaces', 'z': 'z', 'projected': 'projected'}
+            'spaces': 'spaces', 'z': 'z', 'projected': 'projected'}
     getters = {
         'htext': lambda comp: comp._htext,
         'rtext': lambda comp: comp._vbase,

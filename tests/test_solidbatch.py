@@ -33,21 +33,21 @@ class SolidBatch(unittest.TestCase):
             before_b = sb.physics.solids
             for i, value in picks:
                 oa[i].physics.solid = value
-            physics.solid_batch([(ob[i].physics, value) for i, value in picks])
+            physics._solid_batch([(ob[i].physics, value) for i, value in picks])
             self.assertEqual(state(sa, oa), state(sb, ob), seed)
             any_false = any(not value for _, value in picks)
             self.assertEqual(sa.physics.solids is before_a, sb.physics.solids is before_b, seed)
             self.assertEqual(sb.physics.solids is before_b, not any_false, seed)
 
     def test_empty_and_mixed_scene_batches(self):
-        physics.solid_batch([])
+        physics._solid_batch([])
         _, sa, oa = build(1)
         _, sb, ob = build(1)
         sc2 = scene_mod.Scene()
         other = sc2.obj().create("#", 0, 0, dynamic=True)
         oa[0].physics.solid = False
         other.physics.solid = False
-        physics.solid_batch([(ob[0].physics, False), (other.physics, False)])
+        physics._solid_batch([(ob[0].physics, False), (other.physics, False)])
         self.assertEqual(state(sa, oa)[:2], state(sb, ob)[:2])
 
 

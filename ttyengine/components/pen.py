@@ -11,13 +11,13 @@ class pen(_lerpable):
     def __init__(self, obj, **kwargs):
         self.obj = obj
         self.scene = obj.scene
-        self._x = kwargs.get('penx', 0)
-        self._y = kwargs.get('peny', 0)
-        self._px = self._x
-        self._py = self._y
+        self.x = kwargs.get('penx', 0)
+        self.y = kwargs.get('peny', 0)
+        self._px = self.x
+        self._py = self.y
         self.char = kwargs.get('penchar', '█')
-        self.pradius = kwargs.get('pradius', 1)
-        self.pshape = kwargs.get('pshape', 'circle')
+        self.radius = kwargs.get('pradius', 1)
+        self.shape = kwargs.get('pshape', 'circle')
         self.active = False
         self.current_obj = None
         self._pixels = {}
@@ -29,73 +29,23 @@ class pen(_lerpable):
         self._cut_walls = {}
 
     @property
-    def x(self):
-        return self._x
-    @x.setter
-    def x(self, value):
-        self._x = value
-
-    @property
-    def y(self):
-        return self._y
-    @y.setter
-    def y(self, value):
-        self._y = value
-
-    @property
-    def penchar(self):
-        return self.char
-    @penchar.setter
-    def penchar(self, value):
-        self.char = value
-
-    @property
-    def penx(self):
-        return self._x
-    @penx.setter
-    def penx(self, value):
-        self._x = value
-
-    @property
-    def peny(self):
-        return self._y
-    @peny.setter
-    def peny(self, value):
-        self._y = value
-
-    @property
     def radius(self):
-        return self._pradius
+        return self._radius
     @radius.setter
     def radius(self, value):
-        self.pradius = value
+        self._radius = max(1, value)
 
     @property
     def shape(self):
-        return self._pshape
+        return self._shape
     @shape.setter
     def shape(self, value):
-        self.pshape = value
-
-    @property
-    def pradius(self):
-        return self._pradius
-    @pradius.setter
-    def pradius(self, value):
-        # same meaning as `r` in cut/cutcommit (1 = a single cell). Values below 1 are treated as 1.
-        self._pradius = max(1, value)
-
-    @property
-    def pshape(self):
-        return self._pshape
-    @pshape.setter
-    def pshape(self, value):
         if value not in _SHAPES:
             raise ValueError('shape must be one of: ' + ', '.join(_SHAPES))
-        self._pshape = value
+        self._shape = value
 
     def footprint(self, r=None, shape=None):
-        return _footprint(self._pradius if r is None else r, self.obj.transform.aspect, self._pshape if shape is None else shape)
+        return _footprint(self._radius if r is None else r, self.obj.transform.aspect, self._shape if shape is None else shape)
 
     @property
     def char(self):
@@ -110,10 +60,10 @@ class pen(_lerpable):
             return self.current_obj
         self.active = True
         self._pixels = {}
-        if x is not None: self._x = x
-        if y is not None: self._y = y
-        self._ox = round(self._x)
-        self._oy = round(self._y)
+        if x is not None: self.x = x
+        if y is not None: self.y = y
+        self._ox = round(self.x)
+        self._oy = round(self.y)
         self._px = self._ox
         self._py = self._oy
         self._pchar = char or self.char
@@ -124,7 +74,7 @@ class pen(_lerpable):
         for key, value in (('text', self._pchar), ('x', self._ox), ('y', self._oy)):
             kwargs.setdefault(key, value)
         self.current_obj = self.scene.obj().create(**kwargs)
-        if self._pradius > 1:
+        if self._radius > 1:
             self._rebuild()
         return self.current_obj
 
@@ -151,14 +101,14 @@ class pen(_lerpable):
         self._pixels = {}
 
     def move(self, x, y, rebuild=True):
-        self._x = x
-        self._y = y
+        self.x = x
+        self.y = y
         if self.active:
             self._plot(rebuild)
 
     def _plot(self, rebuild=True):
-        nx = round(self._x)
-        ny = round(self._y)
+        nx = round(self.x)
+        ny = round(self.y)
         for (ix, iy) in self._line(self._px, self._py, nx, ny):
             self._stamp(ix - self._ox, iy - self._oy)
         self._px = nx
@@ -173,7 +123,7 @@ class pen(_lerpable):
         path.append((x, y))
         self._brush(x, y)
         self._hits[(x, y)] = self._hits.get((x, y), 0) + 1
-        if len(path) < 3 or self._pradius > 1:
+        if len(path) < 3 or self._radius > 1:
             return
         ax, ay = path[-3]
         bx, by = path[-2]
@@ -227,7 +177,7 @@ class pen(_lerpable):
         t.text = '\n'.join(rows)
 
     def cut(self, wx, wy, r=0, when=True, shape=None):
-        shape = self._pshape if shape is None else shape
+        shape = self._shape if shape is None else shape
         end = (round(wx), round(wy))
         start = self._pcut if self._pcut is not None else end
         self._pcut = end
@@ -257,7 +207,7 @@ class pen(_lerpable):
                 continue
             o.create(**kwargs)
             if r == 0 and wall_pixels:
-                o.transform.split_at(wall_pixels, callback=callback, diagonal=diagonal)
+                o.transform.splitat(wall_pixels, callback=callback, diagonal=diagonal)
             else:
                 o.transform.split(callback=callback, diagonal=diagonal)
             cut_objs.append(o)

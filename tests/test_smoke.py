@@ -114,16 +114,16 @@ class FigletTests(unittest.TestCase):
 class RegionSettingTests(unittest.TestCase):
     def test_region_setting_resolves_against_the_terminal(self):
         session = make_session(region=region.bottom(2))
-        self.assertEqual(session.resolved_region, (0, 38, 100, 2))
+        self.assertEqual(session.area, (0, 38, 100, 2))
         sc = session.World().scene
         self.assertEqual((sc.canvas.width, sc.canvas.height, sc.view.width, sc.view.height), (100, 2, 100, 2))
 
     def test_region_can_be_changed_with_dicts_and_none(self):
         session = make_session()
         session.region = {"top": 1, "bottom": 1}
-        self.assertEqual(session.resolved_region, (0, 1, 100, 38))
+        self.assertEqual(session.area, (0, 1, 100, 38))
         session.region = None
-        self.assertEqual(session.resolved_region, (0, 0, 100, 40))
+        self.assertEqual(session.area, (0, 0, 100, 40))
 
     def test_bad_region_is_rejected(self):
         with self.assertRaises(ValueError):
@@ -166,7 +166,7 @@ class WorldRegionTests(unittest.TestCase):
         session = make_session()
         session.World(region=region.box(0, 0, 20, 2))
         session.World(region=region.box(10, 5, 30, 3))
-        self.assertEqual(session._footprint(session.resolved_region), (0, 0, 40, 8))
+        self.assertEqual(session._footprint(session.area), (0, 0, 40, 8))
 
     def test_world_region_is_validated(self):
         with self.assertRaises(ValueError):
@@ -186,26 +186,26 @@ class InlineRegionTests(unittest.TestCase):
     def test_region_starts_below_the_cursor_line(self):
         session, out = self.anchor([(10, 0), (13, 0)])
         self.assertEqual(out, "\n\n\n")
-        self.assertEqual(session.resolved_region, (0, 10, 100, 3))
+        self.assertEqual(session.area, (0, 10, 100, 3))
 
     def test_a_partly_written_line_is_left_alone(self):
         session, out = self.anchor([(10, 8), (14, 0)])
         self.assertEqual(out, "\r\n\n\n\n")
-        self.assertEqual(session.resolved_region, (0, 11, 100, 3))
+        self.assertEqual(session.area, (0, 11, 100, 3))
 
     def test_region_scrolls_into_view_at_the_bottom(self):
         session, _ = self.anchor([(39, 0), (39, 0)])
-        self.assertEqual(session.resolved_region, (0, 36, 100, 3))
+        self.assertEqual(session.area, (0, 36, 100, 3))
 
     def test_without_a_terminal_the_region_goes_to_the_bottom(self):
         session, _ = self.anchor([None, None])
-        self.assertEqual(session.resolved_region, (0, 37, 100, 3))
+        self.assertEqual(session.area, (0, 37, 100, 3))
 
     def test_other_regions_never_anchor(self):
         session = make_session(region=region.line(-1))
         session._anchor()
         self.assertIsNone(session._anchor_row)
-        self.assertEqual(session.resolved_region, (0, 39, 100, 1))
+        self.assertEqual(session.area, (0, 39, 100, 1))
 
     def test_inline_regions_use_the_normal_screen(self):
         session = make_session(region=region.inline(2))

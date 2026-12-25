@@ -12,6 +12,10 @@ Breaking changes:
 - Input handles are all removed with `inp.off(handle)`; `stop`, `stopkey`, `stopmouse`, `offkey`, `offmouse` are gone and `stop_all` is `offall`.
 - The `Session` settings `termxoffset`, `termyoffset`, `termwidth`, `termheight` are gone; use `region`.
 - Camera change callbacks now follow object transforms: they fire on every assignment.
+- `scene.debugger` replaces `scene.debug`, `undebug`, `debug_frame` and `dinfo` (`debugger.open`, `close`, `frame`, `info`).
+- One attribute per component setting: `pen.char/x/y/radius/shape`, `force.strength`, `joint.radius`, `transform.spaces`. The prefixed names remain only as flat `create()` keywords.
+- Renamed: `add_part`, `add_parts`, `remove_part`, `set_text`, `apply_pose`, `reset_pose`, `anchor_at`, `split_at`, `share_var`, `is_owner`, `is_host`, `send_raw`, `end_frame`, `is_open`, `on_pause`, `on_switch`, `refresh_rate` lose their underscores; `Mixer.stop_all` is `killall`; `Session.resolved_region` is `area`.
+- Internal helpers (`run_attempt`, `note_cost`, `tick_ready`, `catchup_steps`, `sync_colors`, `ordered_handles`, `on_discard`, `solid_batch`, `build_rows`, `parse_pixels`) are now private.
 
 Fixes:
 

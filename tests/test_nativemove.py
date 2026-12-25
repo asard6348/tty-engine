@@ -69,7 +69,7 @@ def mutate(sc, objs, rng, frame):
         elif what < 0.95:
             t.rotation = rng.choice([0, 90, 33.3])
         else:
-            t.renderspaces = not t.renderspaces
+            t.spaces = not t.spaces
     roll = rng.random()
     if roll < 0.1:
         sc.camera.transform.x += rng.choice([-1, 1])

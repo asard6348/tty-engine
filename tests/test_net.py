@@ -371,8 +371,8 @@ class SyncTests(unittest.TestCase):
         a, b = engine_scene.Scene(), engine_scene.Scene()
         a.axes = b.axes = 4
         names = ("transform.turns", "lens.perspective")
-        hs.share_var(a.camera, *names, name="camera")
-        gs.share_var(b.camera, *names, name="camera")
+        hs.sharevar(a.camera, *names, name="camera")
+        gs.sharevar(b.camera, *names, name="camera")
         self.connect(host, guest)
         a.camera.transform.yrotation = 25
         a.camera.lens.perspective = 12
@@ -513,7 +513,7 @@ class SyncTests(unittest.TestCase):
         with self.assertRaises(NetError):
             gs.transfer(twin, host.id)
         hs.transfer(ball, guest.id)
-        self.assertTrue(pump(self.syncs, lambda: gs.is_owner(twin)))
+        self.assertTrue(pump(self.syncs, lambda: gs.isowner(twin)))
         self.assertTrue(ball._remote)
         self.assertFalse(twin._remote)
         twin.transform.x = 3
@@ -596,7 +596,7 @@ class SyncTests(unittest.TestCase):
                 winner = min(host.id, two.id)
                 owner = rs[0] if winner == host.id else rs[1]
                 scene = scenes[0] if winner == host.id else scenes[2]
-                self.assertTrue(owner.is_owner(scene.objs[0]))
+                self.assertTrue(owner.isowner(scene.objs[0]))
                 self.assertFalse(scene.objs[0]._remote)
             for node in self.nodes:
                 node.close()
@@ -651,7 +651,7 @@ class SyncTests(unittest.TestCase):
         self.connect(host, guest)
         self.assertTrue(pump(self.syncs, lambda: len(b.objs) == 1))
         self.assertIn(("obj", "force", "affect"), hs.skipped)
-        self.assertEqual(b.objs[0].force.force, 2)
+        self.assertEqual(b.objs[0].force.strength, 2)
 
     def test_explicit_unshareable_variable_raises(self):
         host, guest, hs, gs = self.pair()
@@ -688,10 +688,10 @@ class SyncTests(unittest.TestCase):
         self.connect(host, guest)
         for _ in range(400):
             for world in (w1, w2):
-                for handle in world.ordered_handles():
+                for handle in world._ordered_handles():
                     handle.func("update")()
                 world.scene.tick()
-                for handle in world.ordered_handles():
+                for handle in world._ordered_handles():
                     handle.func("final")()
             if len(w2.scene.objs) == 1:
                 break

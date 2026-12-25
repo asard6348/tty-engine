@@ -183,7 +183,7 @@ def receiver_script(port, title=None, back=False):
 class Debugger:
     def __init__(self, scene=None):
         self.scene = scene
-        self.info = None
+        self._info = None
         self.paused = False
         self.gating = False
         self.hold = False
@@ -197,7 +197,15 @@ class Debugger:
         self._pause_listeners = []
 
     @property
-    def is_open(self):
+    def info(self):
+        return self._info
+    @info.setter
+    def info(self, value):
+        self._info = value
+        self.push()
+
+    @property
+    def isopen(self):
         return self._conn is not None
 
     def open(self, title=None, back=False):
@@ -232,13 +240,13 @@ class Debugger:
         self._proc = proc
         self._last = None
         self.hold = False
-        purity.on_switch(self._on_purity)
+        purity.onswitch(self._on_purity)
         self._reader = threading.Thread(target=self._listen, args=(conn,), name='ttyengine-debug', daemon=True)
         self._reader.start()
         self.push()
         return True
 
-    def on_pause(self, callback):
+    def onpause(self, callback):
         try:
             ref = weakref.WeakMethod(callback)
         except TypeError:
@@ -337,7 +345,7 @@ class Debugger:
             if action == 'out':
                 self.gating = False
 
-    def end_frame(self):
+    def endframe(self):
         if not self.gating and self.where is None:
             return
         with self._cv:

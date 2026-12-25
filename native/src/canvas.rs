@@ -647,7 +647,7 @@ impl Canvas {
         if !k0.is(&text) && !k0.eq(&text)? {
             return Ok(None);
         }
-        if !key.get_item(1)?.eq(t.getattr(intern!(py, "renderspaces"))?)? {
+        if !key.get_item(1)?.eq(t.getattr(intern!(py, "spaces"))?)? {
             return Ok(None);
         }
         if !key.get_item(2)?.eq(bgcolor)? {

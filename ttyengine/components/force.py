@@ -59,18 +59,11 @@ class force(_lerpable):
         self.scene = obj.scene
         self.affect = kwargs.get('affect', None)
         self.cap = kwargs.get('cap', None)
-        self.force = kwargs.get('force', 0)
+        self.strength = kwargs.get('force', 0)
         self.position = kwargs.get('position', None)
         self.radius = kwargs.get('radius', None)
         self.torque = kwargs.get('torque', True)
         self.shield = kwargs.get('shield', True)
-
-    @property
-    def strength(self):
-        return self.force
-    @strength.setter
-    def strength(self, value):
-        self.force = value
 
     @staticmethod
     def _resolve(value, o):
@@ -120,7 +113,7 @@ class force(_lerpable):
             if x is not None: px = x
             if y is not None: py = y
 
-            value = self._resolve(self.force, o)
+            value = self._resolve(self.strength, o)
             vector = isinstance(value, (tuple, list))
             if vector:
                 fx, fy = value

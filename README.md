@@ -144,7 +144,7 @@ For a clone of the repository, `pip install -e .` builds the core next to the so
 
 Set the environment variable `TTYENGINE_PURE=1` to force the pure Python code, for example to compare speed or to rule the core out when debugging. Parts the core does not support (a touch callback that is not marked [pure](#usage-guide), joints, solid axes, a rotated camera or projected scene) fall back to Python automatically for that body or frame. See [`native/README.md`](native/README.md) for what is native and what is not.
 
-The engine also switches itself to pure Python when your own code writes to engine internals, because the core keeps a native copy of body state that such writes would not update. On the first tick (and whenever new modules are imported) the project's source files are scanned for assignments, `del`, item stores, mutating calls (`append`, `update`, ...) and `setattr` on underscore attributes the engine defines. Reading internals is fine, and so is `_ghosts`. Modules that import `unittest` or `pytest` are not scanned. When something is found you get one `RuntimeWarning` naming the file and line, and the whole process runs pure from then on. To keep the core anyway, mark the line with `# ttyengine: native-ok`, call `ttyengine.purity.allow_internal('_name')`, or set `TTYENGINE_AUTOPURE=0`. A module containing a `# ttyengine: pure` comment forces pure Python by itself, and `ttyengine.purity.force()` does the same from code. The scan is static, so `getattr`-built names and code generated at run time are not seen. The `RuntimeWarning` is only raised when stderr is not the game's own terminal (a redirected stderr, tests, CI); on a terminal in use the message is held back and written once when `Session.run` returns, so it never lands in the middle of a frame. The switch is also shown as the first line of the `Session.debug()` window, whether that window was opened before or after the switch. `ttyengine.purity.is_active()` and `ttyengine.purity.cause()` tell a game about it, and `ttyengine.purity.on_switch(callback)` calls `callback(cause)` when it happens (immediately if it already has). The engine never opens a window by itself.
+The engine also switches itself to pure Python when your own code writes to engine internals, because the core keeps a native copy of body state that such writes would not update. On the first tick (and whenever new modules are imported) the project's source files are scanned for assignments, `del`, item stores, mutating calls (`append`, `update`, ...) and `setattr` on underscore attributes the engine defines. Reading internals is fine, and so is `_ghosts`. Modules that import `unittest` or `pytest` are not scanned. When something is found you get one `RuntimeWarning` naming the file and line, and the whole process runs pure from then on. To keep the core anyway, mark the line with `# ttyengine: native-ok`, call `ttyengine.purity.allow_internal('_name')`, or set `TTYENGINE_AUTOPURE=0`. A module containing a `# ttyengine: pure` comment forces pure Python by itself, and `ttyengine.purity.force()` does the same from code. The scan is static, so `getattr`-built names and code generated at run time are not seen. The `RuntimeWarning` is only raised when stderr is not the game's own terminal (a redirected stderr, tests, CI); on a terminal in use the message is held back and written once when `Session.run` returns, so it never lands in the middle of a frame. The switch is also shown as the first line of the `Session.debug()` window, whether that window was opened before or after the switch. `ttyengine.purity.is_active()` and `ttyengine.purity.cause()` tell a game about it, and `ttyengine.purity.onswitch(callback)` calls `callback(cause)` when it happens (immediately if it already has). The engine never opens a window by itself.
 
 </details>
 
@@ -543,7 +543,7 @@ Every plane-only helper on `transform` has a counterpart of the same name under 
 | `collides(objs, mode)` | `volume.collides(objs, mode)` | `{object: overlapping cells}` |
 | `normal(other)` | `volume.normal(other)` | unit vector pointing out of `other`, or `None` |
 | `tolocal(pixels)`, `toworld(pixels)` | `volume.tolocal(points)`, `volume.toworld(points)` | sets of points |
-| `worldcells()`, `world_to_rtext_all(x, y)`, `rtext_to_world(c, r)` | `volume.worldcells()`, `volume.world_to_rtext(point)`, `volume.rtext_to_world(coord)` | world cells, sprite coordinates `(c, r, *layers)` |
+| `worldcells()`, `_world_to_rtext_all(x, y)`, `rtext_to_world(c, r)` | `volume.worldcells()`, `volume.world_to_rtext(point)`, `volume.rtext_to_world(coord)` | world cells, sprite coordinates `(c, r, *layers)` |
 | `extent(local)` | `volume.extent(local)` | `(centre, half sizes)` |
 | `xlen()`, `ylen()` | `volume.size()` | length along every axis |
 | `pivot(local)` | `volume.pivot(local)` | the point the object turns about |
@@ -551,7 +551,7 @@ Every plane-only helper on `transform` has a counterpart of the same name under 
 | `point(tx, ty)`, `aim(obj)` | `volume.point(*target)`, `volume.aim(obj)` | unit direction vector |
 | `approaching(normal)`, `bounce(normal)` | `volume.approaching(normal, heading)`, `volume.bounce(normal, heading, incoming_only)` | `bool`, reflected heading |
 | `cut(x, y, r, shape)`, `cutpoints(...)` | `volume.cut(point, r, shape)`, `volume.cutpoints(points, r, shape)` | `True` when cells were removed |
-| `split()`, `split_at(walls)` | `volume.split()`, `volume.split_at(walls)` | splits into connected pieces |
+| `split()`, `splitat(walls)` | `volume.split()`, `volume.splitat(walls)` | splits into connected pieces |
 
 In N dimensions a heading is a unit vector instead of an angle. `volume.heading()` is the direction the object faces: its `rotation` about `z` followed by its `turns`. Vectors are in world units (a row or a layer step is 1, a column is `aspect`), so `volume.forward`, `volume.point`, `volume.normal` and `volume.bounce` can be combined directly.
 
@@ -596,7 +596,7 @@ cycles = {'walk': {'left_thigh': {'amp': -32}, 'right_thigh': {'amp': 32}, 'arm'
 body = scene.obj().create(None, 20, -10, humanoid={'parts': parts, 'poses': poses, 'cycles': cycles})
 figure = body.humanoid
 
-figure.apply_pose('arms_out')            # poses and cycles are plain dicts: figure.poses, figure.cycles
+figure.applypose('arms_out')            # poses and cycles are plain dicts: figure.poses, figure.cycles
 figure.pose('arms_out')                  # a registered pose name works too
 figure.pose({'left_thigh': -30})         # angles are degrees from the rest pose, clamped to joint limits
 figure.velocity = (0.2, None)            # moves every part together
@@ -610,7 +610,7 @@ figure.ragdoll()                         # releases every joint; figure.ragdoll(
 
 **Mirroring.** `{'mirror': 'name'}` reflects another part across the vertical centre line of the root (or of the part named by the `axis` setting), inherits its text, `density`, `solid`, `z`, `physics`, `style`, `group` and joint, and hangs from the mirror of the source's parent unless `parent` is given. A mirrored joint has its limits and rest angle reversed, and so do the angles you pass through a group name; set `flip` to `False` to keep the same direction on both sides.
 
-**Naming.** A pose, cycle, `style`, `get`, `set_text` or `remove_part` key is a part name or a `group`. Every part belongs to a group with its own name and to any `group` names it lists (a string or a list), and mirrored parts share the groups of their source. An exact part name sets the raw angle; a group name applies it with the sign flip of each member.
+**Naming.** A pose, cycle, `style`, `get`, `settext` or `removepart` key is a part name or a `group`. Every part belongs to a group with its own name and to any `group` names it lists (a string or a list), and mirrored parts share the groups of their source. An exact part name sets the raw angle; a group name applies it with the sign flip of each member.
 
 **Joints.** `joint` is a preset name from `joint.presets` or a dict of joint settings (`range`, `rest`, `elasticity`, `durability`, ...). The default is `hinge`. The `joints` setting overrides joints by group or part name.
 
@@ -622,7 +622,7 @@ figure.ragdoll()                         # releases every joint; figure.ragdoll(
 
 **Cycles.** A cycle channel is `bias + amp * sin(phase + shift)`, or a bare number for `amp`; `rectify=True` clamps the sine to positive values. `figure.sample(cycle, phase, scale=1.0)` returns the angles and `figure.animate(cycle, phase, weight=1.0, scale=1.0)` applies them.
 
-**Other part settings.** `text`, `parent`, `at`, `pin`, `shift`, `joint`, `mirror`, `flip`, `group`, `density` (mass per non-blank cell), `solid`, `z`, `physics`, `style` and `spaces`. `spaces` (default `False`, also a humanoid setting) makes a part's size ignore a trailing newline like the renderer does; with `spaces=True` the empty last line counts as a row, so `'█\n' * 3` is four rows tall and whatever hangs from it sits one row lower. A part's `solid` is unset by default and then follows the figure's `solid`, whose default `None` makes every part collide with the world; `solid=False` on a part keeps it from ever colliding and `solid=True` makes it always collide. The figure's `solid` can also be a bool or a list of part or group names. The parts of one figure never collide with each other. `add_part(name, spec)` and `add_parts({...})` grow a figure later.
+**Other part settings.** `text`, `parent`, `at`, `pin`, `shift`, `joint`, `mirror`, `flip`, `group`, `density` (mass per non-blank cell), `solid`, `z`, `physics`, `style` and `spaces`. `spaces` (default `False`, also a humanoid setting) makes a part's size ignore a trailing newline like the renderer does; with `spaces=True` the empty last line counts as a row, so `'█\n' * 3` is four rows tall and whatever hangs from it sits one row lower. A part's `solid` is unset by default and then follows the figure's `solid`, whose default `None` makes every part collide with the world; `solid=False` on a part keeps it from ever colliding and `solid=True` makes it always collide. The figure's `solid` can also be a bool or a list of part or group names. The parts of one figure never collide with each other. `addpart(name, spec)` and `addparts({...})` grow a figure later.
 
 </details>
 
@@ -690,7 +690,7 @@ scene.fog.start = 40
 scene.fog.color = (10, 10, 40)    # default: the scene background
 ```
 
-`lens.near` hides the parts of an object that are inside or right in front of the eye, which would otherwise be magnified so much that they smear over the screen. Distance for `lens.far` and fog is measured from the camera point in every axis. These settings are per scene; share them with `share_var` if other clients need them.
+`lens.near` hides the parts of an object that are inside or right in front of the eye, which would otherwise be magnified so much that they smear over the screen. Distance for `lens.far` and fog is measured from the camera point in every axis. These settings are per scene; share them with `sharevar` if other clients need them.
 
 **Collisions along an extra axis.** `scene.physics.solidaxes = ('w',)` makes those axes part of collisions (empty by default, so nothing changes). Bodies then collide only where they overlap on every solid axis, each cell being one unit thick, and their cells also meet in `x` and `y`. Velocity and gravity along a solid axis are swept with collisions, fire `ontouch` and rebound with `bounciness` and mass. Since `z` is also the automatic draw order, give objects explicit `z` values before making it solid. Scenes with solid axes use the Python physics path.
 
@@ -847,7 +847,7 @@ Rules for the values:
 | `"40%"` | That share of the available space | That share of the available space |
 | `"start"`, `"center"`, `"end"` | Align inside the available space | n/a |
 
-Regions are always clamped to the space they are resolved in, so they never fail on a small terminal. Invalid values raise `ValueError`. `region.resolve(spec, width, height)` returns the resulting `Region(x, y, width, height)` for any spec, and the session's `resolved_region` shows what it currently covers.
+Regions are always clamped to the space they are resolved in, so they never fail on a small terminal. Invalid values raise `ValueError`. `region.resolve(spec, width, height)` returns the resulting `Region(x, y, width, height)` for any spec, and the session's `area` shows what it currently covers.
 
 ```python
 from ttyengine import Session, region
@@ -936,14 +936,14 @@ sync.attach(session)                 # pump the network inside the frame loop
 <details>
 <summary><b>Debug window</b></summary>
 
-`session.debug()` (or `scene.debug()`) opens a second terminal window next to the game; `session.undebug()` closes it. Nothing is opened unless you ask for it, and the engine itself only needs `ttyengine/debug.py`, not the launcher.
+`session.debug()` (or `scene.debugger.open()`) opens a second terminal window next to the game; `session.undebug()` closes it. Nothing is opened unless you ask for it, and the engine itself only needs `ttyengine/debug.py`, not the launcher.
 
-- **Info.** Whatever you assign to `session.dinfo` or `scene.dinfo` (a string, a dict of `name: value` lines, or a list) is shown in the window and refreshed on every assignment. The state of the automatic pure Python switch is shown on the first line.
+- **Info.** Whatever you assign to `session.dinfo` or `scene.debugger.info` (a string, a dict of `name: value` lines, or a list) is shown in the window and refreshed on every assignment. The state of the automatic pure Python switch is shown on the first line.
 - **Errors.** A runtime error in the simulation, including errors raised in other threads, is shown with its traceback in the window, which then waits for Enter. Without a debug window the error is shown after the simulation stops, as before.
 - **Menu.** The last row of the window is a menu driven by keys typed in that window: `p` pause/resume, `n` step over, `s` step into, `o` step out, `q` close the window. The keys are read with the terminal fallback tier of `input_handler`, so no extra package is needed.
 - **Pausing.** Pausing freezes the whole simulation: every world of every session in a `Simulation` stops (handle `update` callbacks, `scene.tick`, physics, joints, lights), handle clocks and timers are held, rendering stops so the last frame stays on screen, and each session's sound mixer is paused. A mixer you had paused yourself stays paused after resuming. The game window keeps reading input. Closing the window while paused resumes everything.
 - **Stepping.** *Step over* runs one whole frame and pauses again. *Step into* runs one frame but stops before every body's physics step and every joint/light step, showing which one in the menu; `n` or `s` moves to the next stop. *Step out* finishes the frame and pauses. `p` at a stop resumes running. Stepping runs the exact same physics code as a normal frame, so the results are identical to an unpaused run; during *step into* the native core is bypassed for that frame, one body at a time.
-- **Games that call `scene.tick()` themselves** can honour the pause with `if scene.debug_frame(): scene.tick()`.
+- **Games that call `scene.tick()` themselves** can honour the pause with `if scene.debugger.frame(): scene.tick()`.
 
 </details>
 

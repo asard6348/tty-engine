@@ -507,9 +507,9 @@ class VsyncTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 comp.refresh = bad
         comp.refresh = 144
-        self.assertEqual(comp.refresh_rate(), 144.0)
+        self.assertEqual(comp.refreshrate(), 144.0)
         comp.refresh = None
-        self.assertGreaterEqual(comp.refresh_rate(), compositor.MIN_REFRESH)
+        self.assertGreaterEqual(comp.refreshrate(), compositor.MIN_REFRESH)
 
     def test_refresh_environment_override(self):
         with mock.patch.dict(os.environ, {"TTYENGINE_REFRESH": "75"}):
@@ -727,7 +727,7 @@ class ErrorTests(unittest.TestCase):
         guard.start()
         try:
             with self.assertRaisesRegex(RuntimeError, "background failed"):
-                session.run_attempt()
+                session._main()
         finally:
             guard.cancel()
 
@@ -1200,7 +1200,7 @@ class HumanoidTests(unittest.TestCase):
         self.assertAlmostEqual(h["left_arm"].transform.rotation, 90, delta=1)
         self.assertAlmostEqual(h["right_arm"].transform.rotation, -90, delta=1)
         self.assertEqual(h.angle("left_shin"), 0)
-        h.reset_pose()
+        h.resetpose()
         for _ in range(20):
             sc.tick()
         self.assertAlmostEqual(h["left_arm"].transform.rotation, 0, delta=1)
@@ -1209,12 +1209,12 @@ class HumanoidTests(unittest.TestCase):
         sc, _, h = self.make(poses={"out": {"arm": 90}})
         for _ in range(100):
             sc.tick()
-        h.apply_pose("out")
+        h.applypose("out")
         for _ in range(20):
             sc.tick()
         self.assertAlmostEqual(h["left_arm"].transform.rotation, 90, delta=1)
         with self.assertRaises(KeyError):
-            h.apply_pose("missing")
+            h.applypose("missing")
         with self.assertRaises(KeyError):
             h.pose({"nothing": 1}, strict=True)
 
@@ -1246,22 +1246,22 @@ class HumanoidTests(unittest.TestCase):
         h.onbreak(lambda name, part: seen.append(name))
         h.detach("left_forearm")
         self.assertEqual(seen, ["left_forearm"])
-        self.assertEqual(h.remove_part("hand"), ["left_hand", "right_hand"])
+        self.assertEqual(h.removepart("hand"), ["left_hand", "right_hand"])
         self.assertNotIn("hand", h)
-        self.assertEqual(h.add_parts({
+        self.assertEqual(h.addparts({
             "left_hand": {"text": "x", "parent": "left_forearm", "group": "hand"},
             "right_hand": {"mirror": "left_hand", "parent": "right_forearm"},
         }), ["left_hand", "right_hand"])
         self.assertIn("hand", h)
-        self.assertEqual(h.add_part("cap", {"text": "^", "parent": "head", "at": "top"}), ["cap"])
+        self.assertEqual(h.addpart("cap", {"text": "^", "parent": "head", "at": "top"}), ["cap"])
         with self.assertRaises(ValueError):
-            h.add_part("cap", "^")
+            h.addpart("cap", "^")
         with self.assertRaises(ValueError):
-            h.add_part("orphan", "?")
+            h.addpart("orphan", "?")
         with self.assertRaises(ValueError):
-            h.set_text("head", "OO")
+            h.settext("head", "OO")
         with self.assertRaises(ValueError):
-            h.remove_part("torso")
+            h.removepart("torso")
 
     def test_solid_parts_follow_flags_or_settings(self):
         _, _, h = self.make()

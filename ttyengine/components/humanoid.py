@@ -56,7 +56,7 @@ class humanoid:
     _required = [transform, physics]
     _keys = ('parts', 'solid', 'physics', 'style', 'joints', 'poses', 'cycles', 'axis', 'elasticity', 'spaces')
 
-    def on_discard(self):
+    def _ondiscard(self):
         self._closing = True
         for name in reversed(self._order):
             if name == self._root:
@@ -234,7 +234,7 @@ class humanoid:
             self.style(key, **{attr: value})
         return self
 
-    def set_text(self, name, text):
+    def settext(self, name, text):
         found = self._names(name)
         if not found:
             raise KeyError(name)
@@ -313,7 +313,7 @@ class humanoid:
         if abs(turn) <= 1e-3:
             return
         floor = self._lowest()
-        physics.solid_batch([(self.parts[name].physics, False) for name in self._order])
+        physics._solid_batch([(self.parts[name].physics, False) for name in self._order])
         root.transform.rotation = root.transform.rotation + turn
         root.physics.avel = 0
         for name in self._order:
@@ -326,10 +326,10 @@ class humanoid:
             self.move(0, sunk, True)
         self._resolidify()
 
-    def apply_pose(self, name, weight=1.0):
+    def applypose(self, name, weight=1.0):
         return self.pose(self.poses[name], weight, reset=True)
 
-    def reset_pose(self, weight=1.0):
+    def resetpose(self, weight=1.0):
         return self.pose({}, weight, reset=True)
 
     def sample(self, cycle, phase, scale=1.0):
@@ -338,16 +338,16 @@ class humanoid:
     def animate(self, cycle, phase, weight=1.0, scale=1.0):
         return self.pose(self.sample(cycle, phase, scale), weight)
 
-    def add_part(self, name, value):
-        return self.add_parts({name: value})
+    def addpart(self, name, value):
+        return self.addparts({name: value})
 
-    def add_parts(self, parts):
+    def addparts(self, parts):
         entries = self._entries(parts)
         if any(entry['parent'] is None for entry in entries):
             raise ValueError('a humanoid already has a part without a parent')
         return self._install(entries)
 
-    def remove_part(self, name):
+    def removepart(self, name):
         found = self._names(name)
         if not found:
             raise KeyError(name)
@@ -826,4 +826,4 @@ class humanoid:
             settings = {**self._physics, **node['spec'].get('physics', {})}
             flips.append((self.parts[name].physics, solid))
             self.parts[name].physics.slope = settings.get('slope', True) and (self._loose or name not in parents)
-        physics.solid_batch(flips)
+        physics._solid_batch(flips)

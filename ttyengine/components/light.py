@@ -54,7 +54,7 @@ class light(_lerpable, _keyed):
                  'cone', 'direction', 'offset', 'mix', 'affect', 'on', 'glow', 'length', 'focus', 'translucent', 'faces')
     _stamps = {}
 
-    def on_discard(self):
+    def _ondiscard(self):
         self.scene.lights = [l for l in self.scene.lights if l is not self]
         _LIGHT_REV[0] += 1
 
@@ -751,7 +751,7 @@ class light(_lerpable, _keyed):
         if not lights and ambient >= 1:
             return text
         t = obj.transform
-        pixels = t.parse_pixels(text)
+        pixels = t._parse_pixels(text)
         ox, oy = t._origin()
         if _nat is not None and place is None and pixels and not scene.projected() and scene.compositor.native:
             found = _shader().shade(pixels, t, ox, oy, id(obj), [l._packed() for l in lights],
@@ -863,4 +863,4 @@ class light(_lerpable, _keyed):
             return text
         xs = [p[0] for p in shaded]
         ys = [p[1] for p in shaded]
-        return t.build_rows(shaded, min(xs), max(xs), min(ys), max(ys))
+        return t._build_rows(shaded, min(xs), max(xs), min(ys), max(ys))

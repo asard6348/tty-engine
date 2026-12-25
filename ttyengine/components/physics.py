@@ -60,7 +60,7 @@ class physics(_change_callback, _lerpable, _keyed):
                  'hitbox', 'phantom', 'gravity', 'drag', 'adrag', 'precision', 'rprecision', 'slope',
                  'bouncethreshold')
     _running = 0
-    def on_discard(self):
+    def _ondiscard(self):
         slot = self._nslot
         if slot is not None:
             self._nslot = None
@@ -188,7 +188,7 @@ class physics(_change_callback, _lerpable, _keyed):
             self.scene.physics.solids = [o for o in self.scene.physics.solids if o is not self.obj]
 
     @staticmethod
-    def solid_batch(pairs):
+    def _solid_batch(pairs):
         pairs = list(pairs)
         if not pairs:
             return

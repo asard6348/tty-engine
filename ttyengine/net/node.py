@@ -106,7 +106,7 @@ class Node:
         self.handshake = 5.0
 
     @property
-    def is_host(self):
+    def ishost(self):
         return bool(self._tcp) or any(ep.accepting for ep in self._udp.values())
 
     @property
@@ -470,9 +470,9 @@ class Node:
         self._fire(channel, sender, value)
 
     def send(self, channel, data, to=None, reliable=True, ref=None):
-        return self.send_raw(channel, codec.dumps(data, ref), to, reliable)
+        return self.sendraw(channel, codec.dumps(data, ref), to, reliable)
 
-    def send_raw(self, channel, payload, to=None, reliable=True):
+    def sendraw(self, channel, payload, to=None, reliable=True):
         flags = _RELAY
         if reliable:
             flags |= _RELIABLE

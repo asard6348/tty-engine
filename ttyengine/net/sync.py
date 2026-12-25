@@ -174,7 +174,7 @@ class Sync:
         entity = self.by_target.get(id(target))
         return entity if entity is not None and entity.target is target else None
 
-    def is_owner(self, target, var=None):
+    def isowner(self, target, var=None):
         entity = self._need(target)
         if var is None:
             return self.owner(entity) == self.node.id
@@ -239,7 +239,7 @@ class Sync:
         self._settle()
         return entity
 
-    def share_var(self, target, *names, **kwargs):
+    def sharevar(self, target, *names, **kwargs):
         return self.share(target, vars=names, children=False, **kwargs)
 
     def unshare(self, target):
@@ -429,7 +429,7 @@ class Sync:
     def _send(self, ops, reliable, to=None):
         encoded = [codec.dumps(op, self._ref) for op in ops]
         if reliable:
-            self.node.send_raw(self.channel, codec.pack_list(encoded), to=to, reliable=True)
+            self.node.sendraw(self.channel, codec.pack_list(encoded), to=to, reliable=True)
             return
         limit = None
         for peer in self.node.peers.values():
@@ -441,13 +441,13 @@ class Sync:
         size = 0
         for item in encoded:
             if budget is not None and batch and size + len(item) > budget:
-                self.node.send_raw(self.channel, codec.pack_list(batch), to=to, reliable=False)
+                self.node.sendraw(self.channel, codec.pack_list(batch), to=to, reliable=False)
                 batch = []
                 size = 0
             batch.append(item)
             size += len(item)
         if batch:
-            self.node.send_raw(self.channel, codec.pack_list(batch), to=to, reliable=budget is not None and size > budget)
+            self.node.sendraw(self.channel, codec.pack_list(batch), to=to, reliable=budget is not None and size > budget)
 
     def pull(self):
         self.node.update()
@@ -482,7 +482,7 @@ class Sync:
         for entity in self._walk():
             mine = self.owner(entity) == self.node.id or any(
                 self._owner_id(v) == self.node.id for v in entity.vowners.values())
-            if mine or (self.node.relay and self.node.is_host):
+            if mine or (self.node.relay and self.node.ishost):
                 ops.append(self._add_op(entity, forward=True))
         if ops:
             self._send(ops, True, to=peer)

@@ -181,11 +181,11 @@ class CheckTests(unittest.TestCase):
 
     def test_listeners_hear_about_the_switch_and_late_ones_at_once(self):
         heard = []
-        purity.on_switch(heard.append)
+        purity.onswitch(heard.append)
         purity.force("first")
         self.assertEqual(heard, ["first"])
         late = []
-        purity.on_switch(late.append)
+        purity.onswitch(late.append)
         self.assertEqual(late, ["first"])
 
     def test_debug_window_shows_the_reason(self):
@@ -196,7 +196,7 @@ class CheckTests(unittest.TestCase):
         dbg._send = lambda frame: sent.append(frame) or True
         dbg.push()
         self.assertNotIn("pure Python", sent[-1])
-        purity.on_switch(dbg._on_purity)
+        purity.onswitch(dbg._on_purity)
         purity.force("demo.py:3 writes _nslot")
         self.assertIn("pure Python: demo.py:3 writes _nslot", sent[-1])
         self.assertIn("fps: 60", sent[-1])

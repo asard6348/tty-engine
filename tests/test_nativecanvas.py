@@ -101,7 +101,7 @@ class CanvasParityTests(unittest.TestCase):
             ("z", lambda r: r.randint(-3, 3)),
             ("show", lambda r: r.random() < 0.7),
             ("rotation", lambda r: r.choice([0, 15, 45, 90])),
-            ("renderspaces", lambda r: r.random() < 0.5),
+            ("spaces", lambda r: r.random() < 0.5),
             ("fg", lambda r: r.choice(["red", "green", None])),
             ("bg", lambda r: r.choice(["blue", None])),
             ("aspect", lambda r: r.choice([0.5, 1.0])),

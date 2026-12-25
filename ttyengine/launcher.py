@@ -1,7 +1,7 @@
-import os, sys, time, gc, threading, traceback, contextlib, inspect, ctypes, socket, subprocess, tempfile, shlex
+import os, sys, time, gc, threading, contextlib, inspect, ctypes
 from . import ansi
 from . import purity
-from .errors import attempt, highlight_traceback, capture, pending, raise_pending
+from .errors import attempt, capture, pending, raise_pending
 
 def getargs(func, args):
     if not callable(func): return {}
@@ -388,7 +388,7 @@ class World():
             task._suspend(ready)
             return task.flag
 
-    def ordered_handles(self):
+    def _ordered_handles(self):
         return sorted(self.handles, key=lambda h: -h.priority)
 
     def launch(self, handle=None, safe=True, state='start'):
@@ -408,7 +408,7 @@ class World():
         if self.session is not None:
             if self not in self.session.worlds:
                 self.session.worlds.append(self)
-                self.sync_colors()
+                self._sync_colors()
                 if front: self.front()
                 else: self.back()
                 self.sort()
@@ -416,7 +416,7 @@ class World():
                 with self.session._resume:
                     self.session._resume.notify_all()
 
-    def sync_colors(self):
+    def _sync_colors(self):
         if self.session is not None:
             self.scene.bgcolor = self.session.bgcolor
             self.scene.fgcolor = self.session.fgcolor
@@ -433,7 +433,7 @@ class World():
         if self.session is not None:
             self.layer = min([w.layer for w in self.session.worlds if w is not self], default=0) - 1
 
-    def tick_ready(self):
+    def _tick_ready(self):
         now = time.perf_counter()
         interval = 1.0 / self.scene.framerate
         if now - self.last_tick >= interval:
@@ -445,7 +445,7 @@ class World():
             return True
         return False
 
-    def note_cost(self, seconds):
+    def _note_cost(self, seconds):
         cost = self._step_cost
         if cost <= 0.0:
             self._step_cost = seconds
@@ -454,7 +454,7 @@ class World():
         else:
             self._step_cost = cost + (seconds - cost) * 0.3
 
-    def catchup_steps(self):
+    def _catchup_steps(self):
         now = time.perf_counter()
         last = self._frame_t
         self._frame_t = now
@@ -566,7 +566,7 @@ class Session():
 
     def _sync_colors(self):
         for w in self.worlds:
-            w.sync_colors()
+            w._sync_colors()
         if self._idle_scene is not None:
             self._idle_scene.bgcolor = self._bgcolor
             self._idle_scene.fgcolor = self._fgcolor
@@ -578,8 +578,8 @@ class Session():
     def dinfo(self, value):
         self._dinfo = value
         sc = self._debug_scene()
-        if sc is not None and sc.debugger is not None:
-            sc.dinfo = value
+        if sc is not None and sc._debugger is not None:
+            sc.debugger.info = value
 
     def _debug_scene(self):
         if self.worlds:
@@ -589,25 +589,26 @@ class Session():
     @property
     def _debug(self):
         sc = self._debug_scene()
-        return sc.debugger if sc is not None else None
+        return sc._debugger if sc is not None else None
 
     def debug(self, title=None, back=False):
         sc = self._debug_scene()
         if sc is None:
             return False
         if self._dinfo is not None:
-            sc.dinfo = self._dinfo
-        if not sc.debug(title, back):
+            sc.debugger.info = self._dinfo
+        if not sc.debugger.open(title, back):
             return False
-        sc.debugger.on_pause(self._debug_hold)
+        sc.debugger.onpause(self._debug_hold)
         if self.inp and self.inp.wf:
             self.inp.focused = False
         return True
 
     def undebug(self):
         for sc in [w.scene for w in self.worlds] + [self._idle_scene]:
-            if sc is not None and sc.debugger is not None:
-                sc.undebug()
+            if sc is not None and sc._debugger is not None:
+                sc._debugger.close()
+                sc._debugger = None
                 if self.inp and self.inp.wf:
                     self.inp.focused = True
 
@@ -634,7 +635,7 @@ class Session():
     def _debug_gate(self, itworlds):
         if itworlds:
             sc = self._debug_scene()
-            if sc is not None and not sc.debug_frame():
+            if sc is not None and sc._debugger is not None and not sc._debugger.frame():
                 for world in itworlds:
                     world._frame_t = None
                 return []
@@ -695,7 +696,7 @@ class Session():
             self._anchor_row = None
 
     @property
-    def resolved_region(self):
+    def area(self):
         return self._resolve_region()
 
     def _resolve_region(self):
@@ -760,7 +761,7 @@ class Session():
         world.substep = True
         try:
             for _ in range(steps):
-                for handle in world.ordered_handles():
+                for handle in world._ordered_handles():
                     if handle.pause: continue
                     handle.step()
                     update = handle.func('update')
@@ -770,7 +771,7 @@ class Session():
         finally:
             world.substep = False
 
-    def run_attempt(self, **kwargs):
+    def _main(self, **kwargs):
         if(not self.running):
             self.running = True
             for setting, val in kwargs.items():
@@ -840,19 +841,19 @@ class Session():
                             if any(now - w.last_tick >= 1.0 / fps for w in group):
                                 ready_fps.add(fps)
 
-                        itworlds = [w for w in self.worlds if not w.pause and w.scene.framerate in ready_fps and w.tick_ready()]
+                        itworlds = [w for w in self.worlds if not w.pause and w.scene.framerate in ready_fps and w._tick_ready()]
                         itworlds = self._debug_gate(itworlds)
 
                         region = self._resolve_region()
                         for idx, world in enumerate(itworlds):
                             self._fit(world.scene, world, region)
 
-                            steps = world.catchup_steps()
+                            steps = world._catchup_steps()
                             if steps:
                                 self._substeps(world, steps)
 
                             sim_start = time.perf_counter()
-                            for handle in world.ordered_handles():
+                            for handle in world._ordered_handles():
                                 if handle.pause: continue
                                 handle.step()
                                 update = handle.func('update')
@@ -867,9 +868,9 @@ class Session():
                         for idx, world in enumerate(itworlds):
                             tick_start = time.perf_counter()
                             world.scene.tick(not (world.pausephysics or self.pausephysics))
-                            world.note_cost(world._sim_spent + time.perf_counter() - tick_start)
+                            world._note_cost(world._sim_spent + time.perf_counter() - tick_start)
 
-                            for handle in world.ordered_handles():
+                            for handle in world._ordered_handles():
                                 if handle.pause: continue
                                 final = handle.func('final')
                                 if final:
@@ -926,7 +927,7 @@ class Session():
                 self.undebug()
 
     def run(self, **kwargs):
-        attempt(lambda: self.run_attempt(**kwargs), self._debug_trace)
+        attempt(lambda: self._main(**kwargs), self._debug_trace)
         purity.flush_notice()
 
     def _wake(self):

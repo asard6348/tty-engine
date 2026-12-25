@@ -223,7 +223,7 @@ class Compositor:
             raise ValueError(f'refresh must be between {MIN_REFRESH:g} and {MAX_REFRESH:g} Hz, got {value!r}')
         self._refresh = None if value is None else float(value)
 
-    def refresh_rate(self):
+    def refreshrate(self):
         return self._refresh or detect_refresh()
 
     def _dwm_flush(self):
@@ -247,7 +247,7 @@ class Compositor:
             return False
         if self._refresh is None and sys.platform == 'win32' and self._dwm_flush():
             return True
-        period = 1.0 / self.refresh_rate()
+        period = 1.0 / self.refreshrate()
         now = time.perf_counter()
         if self._phase is None:
             self._phase = now
@@ -639,17 +639,17 @@ class Compositor:
                             x, y, _, xo, yo = previous
                             rects.append((x + xo, y - yo, x + xo + state[3], y - yo + len(state[2])))
                     if previous == current:
-                        if state[1] is not None and state[1] != (current[2], t.renderspaces, bgcolor):
+                        if state[1] is not None and state[1] != (current[2], t.spaces, bgcolor):
                             layered.pop(sc, None)
                         continue
                     if previous[2]:
                         x, y, _, xo, yo = previous
                         rects.append((x + xo, y - yo, x + xo + state[3], y - yo + len(state[2])))
                     if current[2]:
-                        key = (current[2], t.renderspaces, bgcolor)
+                        key = (current[2], t.spaces, bgcolor)
                         if state[1] != key:
                             state[1] = key
-                            state[2] = self.parse(sc, current[2], t.renderspaces)
+                            state[2] = self.parse(sc, current[2], t.spaces)
                             state[3] = max(row[0] for row in state[2])
                         x, y, _, xo, yo = current
                         rects.append((x + xo, y - yo, x + xo + state[3], y - yo + len(state[2])))
@@ -739,10 +739,10 @@ class Compositor:
                     state = self.known.get(t)
                     if state is None or not state[0][2]:
                         continue
-                    key = (state[0][2], t.renderspaces, sc.bgcolor)
+                    key = (state[0][2], t.spaces, sc.bgcolor)
                     if state[1] != key:
                         state[1] = key
-                        state[2] = self.parse(sc, state[0][2], t.renderspaces)
+                        state[2] = self.parse(sc, state[0][2], t.spaces)
                         state[3] = max(row[0] for row in state[2])
                     x, y, _, xo, yo = state[0]
                     slot[t] = len(sprites)
@@ -882,7 +882,7 @@ class Compositor:
         plane = {}
         for r, row in enumerate(_cells.parse(text)):
             for c, cell in enumerate(row):
-                if t.renderspaces or not _cells.blank(cell):
+                if t.spaces or not _cells.blank(cell):
                     plane[c, r] = cell
         origin = list(p)
         origin[0] += t.vx
@@ -1207,18 +1207,18 @@ class Compositor:
                     x, y, _, xo, yo = previous
                     rects.append((x + xo, y - yo, x + xo + state[3], y - yo + len(state[2])))
                 if current[2]:
-                    key = (current[2], t.renderspaces, bgcolor)
+                    key = (current[2], t.spaces, bgcolor)
                     if state[1] != key:
                         state[1] = key
-                        state[2] = self.parse(sc, current[2], t.renderspaces)
+                        state[2] = self.parse(sc, current[2], t.spaces)
                         state[3] = max(row[0] for row in state[2])
                     x, y, _, xo, yo = current
                     rects.append((x + xo, y - yo, x + xo + state[3], y - yo + len(state[2])))
                 state[0] = current
-            elif current[2] and state[1] != (current[2], t.renderspaces, bgcolor):
-                key = (current[2], t.renderspaces, bgcolor)
+            elif current[2] and state[1] != (current[2], t.spaces, bgcolor):
+                key = (current[2], t.spaces, bgcolor)
                 state[1] = key
-                state[2] = self.parse(sc, current[2], t.renderspaces)
+                state[2] = self.parse(sc, current[2], t.spaces)
                 state[3] = max(row[0] for row in state[2])
             rec = self._mirror_rec(mirror, t, state)
             canvas.store_update(wid, idx, *rec[:-1], *rec[-1])

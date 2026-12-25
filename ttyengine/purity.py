@@ -30,7 +30,7 @@ def cause():
     return reason[0]
 
 
-def on_switch(callback):
+def onswitch(callback):
     try:
         ref = weakref.WeakMethod(callback)
     except TypeError:

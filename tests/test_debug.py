@@ -72,7 +72,7 @@ class StateTests(unittest.TestCase):
         self.assertFalse(dbg.gating)
         self.assertTrue(dbg.frame())
         self.assertTrue(dbg.gating)
-        dbg.end_frame()
+        dbg.endframe()
         self.assertFalse(dbg.gating)
         self.assertTrue(dbg.paused)
         self.assertFalse(dbg.frame())
@@ -118,9 +118,9 @@ class SceneTests(unittest.TestCase):
 
     def test_step_over_runs_exactly_one_tick(self):
         def over(sc):
-            self.assertFalse(sc.debug_frame())
+            self.assertFalse(sc.debugger.frame())
             sc.debugger.command("over")
-            self.assertTrue(sc.debug_frame())
+            self.assertTrue(sc.debugger.frame())
             sc.tick(True)
         stepped = self.run_ticks(True, 6, over)
         plain = self.run_ticks(True, 6)
@@ -132,7 +132,7 @@ class SceneTests(unittest.TestCase):
         attach(sc).paused = True
         before = snapshot(sc)
         for _ in range(5):
-            if sc.debug_frame():
+            if sc.debugger.frame():
                 sc.tick(True)
         self.assertEqual(snapshot(sc), before)
         self.assertEqual(sc._ticks, 0)
@@ -142,7 +142,7 @@ class SceneTests(unittest.TestCase):
         dbg = attach(sc)
         dbg.paused = True
         dbg.command("into")
-        self.assertTrue(sc.debug_frame())
+        self.assertTrue(sc.debugger.frame())
         thread = threading.Thread(target=lambda: sc.tick(True), daemon=True)
         thread.start()
         labels = []
@@ -176,7 +176,7 @@ class SceneTests(unittest.TestCase):
         dbg = attach(sc)
         dbg.paused = True
         dbg.command("into")
-        sc.debug_frame()
+        sc.debugger.frame()
         thread = threading.Thread(target=lambda: sc.tick(True), daemon=True)
         thread.start()
         seen = []
@@ -196,7 +196,7 @@ class SceneTests(unittest.TestCase):
         dbg = attach(sc)
         dbg.paused = True
         dbg.command("into")
-        sc.debug_frame()
+        sc.debugger.frame()
         thread = threading.Thread(target=lambda: sc.tick(True), daemon=True)
         thread.start()
         wait_for(self, lambda: dbg.where is not None)
@@ -204,14 +204,14 @@ class SceneTests(unittest.TestCase):
         thread.join(10)
         self.assertFalse(thread.is_alive())
         self.assertFalse(dbg.paused)
-        self.assertTrue(sc.debug_frame())
+        self.assertTrue(sc.debugger.frame())
 
     def test_closing_releases_a_stopped_tick(self):
         sc = build_world(5, 8, SHAPES, True, False)
         dbg = attach(sc)
         dbg.paused = True
         dbg.command("into")
-        sc.debug_frame()
+        sc.debugger.frame()
         thread = threading.Thread(target=lambda: sc.tick(True), daemon=True)
         thread.start()
         wait_for(self, lambda: dbg.where is not None)
@@ -223,14 +223,14 @@ class SceneTests(unittest.TestCase):
         sc = build_world(5, 16, SHAPES, True, False)
         attach(sc)
         for _ in range(5):
-            self.assertTrue(sc.debug_frame())
+            self.assertTrue(sc.debugger.frame())
             sc.tick(True)
         self.assertEqual(snapshot(sc), snapshot(self.run_ticks(True, 5)))
 
     def test_dinfo_reaches_the_window(self):
         sc = build_world(5, 4, SHAPES, True, False)
         dbg = attach(sc)
-        sc.dinfo = {"fps": 31}
+        sc.debugger.info = {"fps": 31}
         self.assertIn("fps: 31", dbg._conn.frames[-1])
         self.assertIn("RUNNING", dbg._conn.frames[-1])
 
@@ -248,7 +248,7 @@ class SessionTests(unittest.TestCase):
         self.assertIs(session._debug, dbg)
         session.dinfo = {"a": 1}
         self.assertIn("a: 1", dbg._conn.frames[-1])
-        self.assertEqual(world.scene.dinfo, {"a": 1})
+        self.assertEqual(world.scene.debugger.info, {"a": 1})
         session.undebug()
         self.assertIsNone(session._debug)
 

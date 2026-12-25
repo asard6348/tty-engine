@@ -1,4 +1,3 @@
-import math
 import weakref
 import inspect
 from sys import modules as _modules
@@ -6,7 +5,6 @@ from . import purity as _purity
 from .debug import Debugger
 from . import ansi
 from . import axes as _ax
-from . import orient as _orient
 from . import sprite as _sprite
 from . import region as _regions
 from . import components as _components
@@ -59,6 +57,11 @@ def _scopes():
             found[cls.__name__] = (cls, mapping)
     return found
 _scoped = _scopes()
+_fields = {cls: {flat: name for name, flat in getattr(cls, '_aliases', {}).items()} for cls in _comps}
+
+
+def _field(cls, key):
+    return _fields.get(cls, {}).get(key, key)
 _TURNS = frozenset(('xrotation', 'yrotation', 'zrotation', 'turns'))
 
 def _expand(kwargs):
@@ -192,10 +195,12 @@ class obj:
         return found
 
     def __getitem__(self, key):
-        return getattr(self._owner(key), key)
+        owner = self._owner(key)
+        return getattr(owner, _field(type(owner), key))
 
     def __setitem__(self, key, value):
-        setattr(self._owner(key), key, value)
+        owner = self._owner(key)
+        setattr(owner, _field(type(owner), key), value)
 
     def __contains__(self, key):
         try:
@@ -239,7 +244,7 @@ class obj:
 
         for k, v in kwargs.items():
             if ow and k in ow:
-                val = getattr(compins, k, None)
+                val = getattr(compins, _field(comp, k), None)
                 if val == v:
                     if not ch:
                         compins._changed = {k: v}
@@ -274,7 +279,7 @@ class obj:
             ch = getattr(c, '_changed', None)
             for k, v in kwargs.items():
                 if (ow and k in ow) or (not ow and hasattr(c, k)):
-                    setattr(c, k, v)
+                    setattr(c, _field(type(c), k), v)
                     if ow and k in ow:
                         if not ch:
                             c._changed = {k: v}
@@ -303,7 +308,7 @@ class obj:
             com = getattr(self, cl.__name__, None)
             changed = getattr(com, '_changed', None)
             if at in result or not com or not changed: continue
-            result.update({k: getattr(com, k) for k in changed})
+            result.update({k: getattr(com, _field(cl, k)) for k in changed})
         return result
 
     def clone(self, coms=None, **overrides):
@@ -370,8 +375,8 @@ class obj:
             if own is None: continue
             owned.append((co.__name__, own))
         for _, com in owned:
-            if hasattr(com, 'on_discard'):
-                com.on_discard()
+            if hasattr(com, '_ondiscard'):
+                com._ondiscard()
         if self in self.scene.objs:
             self.scene.objs.remove(self)
         for name, _ in owned:
@@ -421,7 +426,6 @@ class Scene:
 
     def __init__(self):
         self.objs = []
-        self._dinfo = None
         self._debugger = None
         self.pending = []
         self._maxframerate = 60
@@ -609,43 +613,13 @@ class Scene:
                         lgt.step()
                 break
         if dbg is not None:
-            dbg.end_frame()
-
-    @property
-    def dinfo(self):
-        return self._dinfo
-
-    @dinfo.setter
-    def dinfo(self, value):
-        self._dinfo = value
-        dbg = self._debugger
-        if dbg is not None:
-            dbg.info = value
-            dbg.push()
+            dbg.endframe()
 
     @property
     def debugger(self):
+        if self._debugger is None:
+            self._debugger = Debugger(self)
         return self._debugger
-
-    def debug(self, title=None, back=False):
-        dbg = self._debugger
-        if dbg is None:
-            dbg = self._debugger = Debugger(self)
-        dbg.info = self._dinfo
-        if dbg.open(title, back):
-            return True
-        if not dbg.is_open:
-            self._debugger = None
-        return False
-
-    def undebug(self):
-        dbg, self._debugger = self._debugger, None
-        if dbg is not None:
-            dbg.close()
-
-    def debug_frame(self):
-        dbg = self._debugger
-        return True if dbg is None else dbg.frame()
 
     @property
     def compositor(self):

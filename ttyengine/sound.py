@@ -1275,7 +1275,7 @@ class Mixer:
         play = {k: kwargs.pop(k) for k in ('pan', 'fade', 'on_end', 'speed', 'pitch', 'at', 'loop', 'loop_start', 'loop_end') if k in kwargs}
         return self.play(self.tone(freq, duration, wave, volume, **kwargs), **play)
 
-    def stop_all(self, fade=0.0):
+    def killall(self, fade=0.0):
         with self._lock:
             voices = list(self._voices)
         for v in voices:

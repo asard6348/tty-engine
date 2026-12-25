@@ -62,17 +62,17 @@ class _change_callback(metaclass=_metainit, init='_chinit'):
                 if len(kept) != len(com._onchangecb):
                     com._onchangecb = kept
                     _watching(com)
-        if not hasattr(self, 'on_discard'):
-            self.on_discard = cln
+        if not hasattr(self, '_ondiscard'):
+            self._ondiscard = cln
         else:
-            old_func = self.on_discard
+            old_func = self._ondiscard
             def cln_():
                 try:
                     old_func(self) 
                 except TypeError:
                     old_func()
                 cln()
-            self.on_discard = cln_
+            self._ondiscard = cln_
 
     def onchange(self, cb, once=False):
         if once:

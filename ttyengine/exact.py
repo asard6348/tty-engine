@@ -1,6 +1,6 @@
 import os
 import sys
-from decimal import Decimal as _Decimal, InvalidOperation as _Invalid
+from decimal import Decimal as _Decimal
 
 _active = [False]
 _MODULES = (
