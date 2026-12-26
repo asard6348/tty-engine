@@ -1,0 +1,371 @@
+import ctypes, glob, os, shutil, struct, sys, time
+
+_WINDOWS = sys.platform == 'win32'
+_DARWIN = sys.platform == 'darwin'
+_LINUX = sys.platform.startswith('linux')
+
+if not _WINDOWS:
+    import fcntl, termios
+
+CELL = (10.0, 20.0)
+EDGE_SPEED = (40.0, 20.0)
+BACKENDS = ('win32', 'macos', 'x11', 'evdev', 'terminal')
+
+_EVENT = 'llHHi'
+_EVENT_SIZE = struct.calcsize(_EVENT)
+_GRAB = 0x40044590
+_EV_KEY, _EV_REL = 1, 2
+_REL_X, _REL_Y, _REL_WHEEL = 0, 1, 8
+_BUTTONS = {0x110: 0, 0x112: 1, 0x111: 2}
+
+
+def cellsize():
+    if not _WINDOWS:
+        try:
+            rows, columns, width, height = struct.unpack('HHHH', fcntl.ioctl(sys.__stdout__.fileno(), termios.TIOCGWINSZ, bytes(8)))
+            if rows and columns and width and height:
+                return width / columns, height / rows
+        except (OSError, ValueError, AttributeError):
+            pass
+    return CELL
+
+
+class _Warp:
+    anchor = origin = None
+
+    def start(self):
+        self.origin = self.get()
+        self.anchor = self.center() or self.origin
+        self.set(*self.anchor)
+
+    def center(self):
+        return None
+
+    def poll(self):
+        x, y = self.get()
+        dx, dy = x - self.anchor[0], y - self.anchor[1]
+        if dx or dy:
+            self.set(*self.anchor)
+        return dx, dy
+
+    def stop(self):
+        if self.origin is not None:
+            self.set(*self.origin)
+            self.origin = None
+
+    def close(self):
+        pass
+
+
+class _Win32(_Warp):
+    def __init__(self):
+        from ctypes import wintypes
+        self.types = wintypes
+        self.user = ctypes.WinDLL('user32', use_last_error=True)
+        self.user.GetForegroundWindow.restype = wintypes.HWND
+        self.user.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+
+    def get(self):
+        point = self.types.POINT()
+        if not self.user.GetCursorPos(ctypes.byref(point)):
+            return self.anchor or (0, 0)
+        return point.x, point.y
+
+    def set(self, x, y):
+        self.user.SetCursorPos(int(x), int(y))
+
+    def rect(self):
+        rect = self.types.RECT()
+        window = self.user.GetForegroundWindow()
+        if not window or not self.user.GetWindowRect(window, ctypes.byref(rect)):
+            return None
+        return rect
+
+    def center(self):
+        rect = self.rect()
+        return None if rect is None else ((rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2)
+
+    def start(self):
+        super().start()
+        rect = self.rect()
+        if rect is not None:
+            self.user.ClipCursor(ctypes.byref(rect))
+
+    def stop(self):
+        self.user.ClipCursor(None)
+        super().stop()
+
+
+class _Point(ctypes.Structure):
+    _fields_ = [('x', ctypes.c_double), ('y', ctypes.c_double)]
+
+
+class _MacOS(_Warp):
+    def __init__(self):
+        self.cg = ctypes.CDLL('/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics')
+        self.cf = ctypes.CDLL('/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation')
+        self.cg.CGEventCreate.restype = ctypes.c_void_p
+        self.cg.CGEventCreate.argtypes = [ctypes.c_void_p]
+        self.cg.CGEventGetLocation.restype = _Point
+        self.cg.CGEventGetLocation.argtypes = [ctypes.c_void_p]
+        self.cg.CGWarpMouseCursorPosition.argtypes = [_Point]
+        self.cg.CGAssociateMouseAndMouseCursorPosition.argtypes = [ctypes.c_int]
+        self.cf.CFRelease.argtypes = [ctypes.c_void_p]
+
+    def get(self):
+        event = self.cg.CGEventCreate(None)
+        point = self.cg.CGEventGetLocation(event)
+        self.cf.CFRelease(event)
+        return point.x, point.y
+
+    def set(self, x, y):
+        self.cg.CGWarpMouseCursorPosition(_Point(x, y))
+        self.cg.CGAssociateMouseAndMouseCursorPosition(1)
+
+
+class _X11(_Warp):
+    def __init__(self):
+        if not os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY'):
+            raise OSError('no X11 display')
+        x = ctypes.CDLL('libX11.so.6')
+        window = ctypes.c_ulong
+        display = ctypes.c_void_p
+        integer = ctypes.POINTER(ctypes.c_int)
+        unsigned = ctypes.POINTER(ctypes.c_uint)
+        x.XOpenDisplay.restype = display
+        x.XOpenDisplay.argtypes = [ctypes.c_char_p]
+        x.XDefaultRootWindow.restype = window
+        x.XDefaultRootWindow.argtypes = [display]
+        x.XQueryPointer.argtypes = [display, window, ctypes.POINTER(window), ctypes.POINTER(window),
+                                    integer, integer, integer, integer, unsigned]
+        x.XWarpPointer.argtypes = [display, window, window, ctypes.c_int, ctypes.c_int, ctypes.c_uint,
+                                   ctypes.c_uint, ctypes.c_int, ctypes.c_int]
+        x.XGetInputFocus.argtypes = [display, ctypes.POINTER(window), integer]
+        x.XGetGeometry.argtypes = [display, window, ctypes.POINTER(window), integer, integer, unsigned, unsigned,
+                                   unsigned, unsigned]
+        x.XTranslateCoordinates.argtypes = [display, window, window, ctypes.c_int, ctypes.c_int, integer, integer,
+                                            ctypes.POINTER(window)]
+        x.XFlush.argtypes = [display]
+        x.XSync.argtypes = [display, ctypes.c_int]
+        x.XCloseDisplay.argtypes = [display]
+        handler = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
+        self.ignore = handler(lambda *args: 0)
+        x.XSetErrorHandler.argtypes = [handler]
+        x.XSetErrorHandler.restype = ctypes.c_void_p
+        self.x = x
+        self.display = x.XOpenDisplay(None)
+        if not self.display:
+            raise OSError('cannot open the X11 display')
+        self.root = x.XDefaultRootWindow(self.display)
+
+    def get(self):
+        window = ctypes.c_ulong()
+        values = [ctypes.c_int() for _ in range(4)]
+        mask = ctypes.c_uint()
+        self.x.XQueryPointer(self.display, self.root, ctypes.byref(window), ctypes.byref(window),
+                             *[ctypes.byref(v) for v in values], ctypes.byref(mask))
+        return values[0].value, values[1].value
+
+    def set(self, x, y):
+        self.x.XWarpPointer(self.display, 0, self.root, 0, 0, 0, 0, int(x), int(y))
+        self.x.XSync(self.display, 0)
+
+    def center(self):
+        focus, root, child = ctypes.c_ulong(), ctypes.c_ulong(), ctypes.c_ulong()
+        state = ctypes.c_int()
+        x, y, ax, ay = [ctypes.c_int() for _ in range(4)]
+        width, height, border, depth = [ctypes.c_uint() for _ in range(4)]
+        previous = self.x.XSetErrorHandler(self.ignore)
+        try:
+            self.x.XGetInputFocus(self.display, ctypes.byref(focus), ctypes.byref(state))
+            if focus.value <= 1:
+                return None
+            ok = self.x.XGetGeometry(self.display, focus.value, ctypes.byref(root), ctypes.byref(x), ctypes.byref(y),
+                                     ctypes.byref(width), ctypes.byref(height), ctypes.byref(border), ctypes.byref(depth))
+            if not ok or width.value < 50 or height.value < 50:
+                return None
+            self.x.XTranslateCoordinates(self.display, focus.value, self.root, width.value // 2, height.value // 2,
+                                         ctypes.byref(ax), ctypes.byref(ay), ctypes.byref(child))
+            self.x.XSync(self.display, 0)
+            return ax.value, ay.value
+        finally:
+            self.x.XSetErrorHandler(ctypes.cast(previous, type(self.ignore)))
+
+    def close(self):
+        if self.display:
+            self.x.XCloseDisplay(self.display)
+            self.display = None
+
+
+class _Evdev:
+    def __init__(self, directory='/dev/input'):
+        if not _LINUX:
+            raise OSError('evdev needs Linux')
+        self.directory = directory
+        self.fds = []
+        self.events = []
+        self.probe()
+        if not self.fds:
+            raise OSError('no readable mouse in ' + directory)
+        self.stop()
+
+    @staticmethod
+    def bits(fd, kind, size):
+        buf = bytearray(size)
+        fcntl.ioctl(fd, (2 << 30) | (size << 16) | (ord('E') << 8) | (0x20 + kind), buf, True)
+        return buf
+
+    def probe(self):
+        for path in sorted(glob.glob(self.directory + '/event*')):
+            try:
+                fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+            except OSError:
+                continue
+            try:
+                relative = self.bits(fd, _EV_REL, 2)
+                keys = self.bits(fd, _EV_KEY, 96)
+                if relative[0] & 3 == 3 and keys[0x110 >> 3] & 1:
+                    self.fds.append(fd)
+                    continue
+            except OSError:
+                pass
+            os.close(fd)
+
+    def start(self):
+        self.stop()
+        self.probe()
+        for fd in list(self.fds):
+            try:
+                fcntl.ioctl(fd, _GRAB, 1)
+            except OSError:
+                self.fds.remove(fd)
+                os.close(fd)
+        if not self.fds:
+            raise OSError('the mouse is grabbed by another program')
+
+    def poll(self):
+        dx = dy = 0
+        for fd in list(self.fds):
+            while True:
+                try:
+                    data = os.read(fd, _EVENT_SIZE * 64)
+                except BlockingIOError:
+                    break
+                except OSError:
+                    data = b''
+                if not data:
+                    self.fds.remove(fd)
+                    os.close(fd)
+                    break
+                for offset in range(0, len(data) - _EVENT_SIZE + 1, _EVENT_SIZE):
+                    _, _, kind, code, value = struct.unpack_from(_EVENT, data, offset)
+                    if kind == _EV_REL and code == _REL_X:
+                        dx += value
+                    elif kind == _EV_REL and code == _REL_Y:
+                        dy += value
+                    elif kind == _EV_REL and code == _REL_WHEEL:
+                        self.events.append(('wheel', 1 if value > 0 else -1))
+                    elif kind == _EV_KEY and code in _BUTTONS and value < 2:
+                        self.events.append(('click' if value else 'release', _BUTTONS[code]))
+        return dx, dy
+
+    def stop(self):
+        while self.fds:
+            os.close(self.fds.pop())
+
+    close = stop
+
+
+_DRIVERS = {'win32': _Win32, 'macos': _MacOS, 'x11': _X11, 'evdev': _Evdev}
+
+
+def _remote():
+    return bool(os.environ.get('SSH_CONNECTION') or os.environ.get('SSH_TTY'))
+
+
+def _available():
+    if _remote():
+        return ['terminal']
+    if _WINDOWS:
+        return ['win32', 'terminal']
+    if _DARWIN:
+        return ['macos', 'terminal']
+    return ['x11', 'evdev', 'terminal']
+
+
+class MouseLock:
+    def __init__(self, backend=None):
+        if backend is not None and backend not in BACKENDS:
+            raise ValueError('backend must be None or one of: ' + ', '.join(BACKENDS))
+        self.driver = None
+        self.mode = 'terminal'
+        for name in _available() if backend is None else [backend]:
+            if name == 'terminal':
+                self.mode = name
+                break
+            try:
+                driver = _DRIVERS[name]()
+                driver.start()
+            except (OSError, AttributeError, ValueError):
+                if backend is not None:
+                    raise RuntimeError('mouse lock backend %r is unavailable' % name)
+                continue
+            self.driver, self.mode = driver, name
+            break
+        self.active = True
+        self.seen = self.last = None
+        self.moved = False
+        self.clock = time.monotonic()
+        self.cell = cellsize()
+
+    def suspend(self):
+        if self.active:
+            self.active = False
+            self.seen = self.last = None
+            self.moved = False
+            if self.driver is not None:
+                self.driver.stop()
+
+    def resume(self):
+        if not self.active:
+            self.active = True
+            self.cell = cellsize()
+            if self.driver is not None:
+                try:
+                    self.driver.start()
+                except OSError:
+                    self.driver, self.mode = None, 'terminal'
+
+    def poll(self, position, reports):
+        now = time.monotonic()
+        dt, self.clock = min(now - self.clock, 0.1), now
+        if not self.active:
+            return 0.0, 0.0, []
+        x = y = 0.0
+        events = []
+        if self.driver is not None:
+            dx, dy = self.driver.poll()
+            x, y = dx / self.cell[0], dy / self.cell[1]
+            events = getattr(self.driver, 'events', [])[:]
+            del getattr(self.driver, 'events', [])[:]
+        if self.mode in ('terminal', 'evdev'):
+            if self.seen is None:
+                self.seen, self.last = reports, position if reports else None
+            if reports != self.seen:
+                self.seen, self.moved = reports, True
+                if self.last is not None:
+                    x, y = x + position[0] - self.last[0], y + position[1] - self.last[1]
+                self.last = position
+            if self.moved:
+                size = shutil.get_terminal_size()
+                pushes = [EDGE_SPEED[i] * dt * (-1 if position[i] <= 0 else 1 if position[i] >= limit - 1 else 0)
+                          for i, limit in enumerate((size.columns, size.lines))]
+                x, y = x + pushes[0], y + pushes[1]
+        return x, y, events
+
+    def close(self):
+        if self.driver is not None:
+            self.driver.stop()
+            self.driver.close()
+            self.driver = None
+        self.active = False

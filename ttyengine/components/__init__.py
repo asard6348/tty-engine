@@ -11,4 +11,5 @@ from .force import force
 from .joint import _param, _jointlist, _edge, joint
 from .light import light
 from .humanoid import humanoid
+from .textinput import textinput
 from .shared import _easing

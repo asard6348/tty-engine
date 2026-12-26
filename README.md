@@ -414,7 +414,51 @@ Key names include letters, digits, `up`, `down`, `left`, `right`, `space`, `esc`
 
 Callbacks can be removed again with `offpress`, `offrelease`, `off(handle)` and `offall`.
 
-Mouse state is also available directly: `inp.mouse` is the current position, `inp.mouseheld(button)` tells whether a button is down (`0` left, `1` middle, `2` right) and `inp.wheel` is the last wheel step (`1` up, `-1` down, `0` none). `onmouse('move', ...)` fires for motion with or without a button held. `inp.mousedelta()` returns how far the mouse moved since the last call, for mouse look; a terminal cannot lock the pointer, so it stops at the window's edge.
+Mouse state is also available directly: `inp.mouse` is the current position, `inp.mouseheld(button)` tells whether a button is down (`0` left, `1` middle, `2` right) and `inp.wheel` is the last wheel step (`1` up, `-1` down, `0` none). `onmouse('move', ...)` fires for motion with or without a button held. `inp.mousedelta()` returns how far the mouse moved since the last call, in cells, for mouse look.
+
+### Mouse lock
+
+`inp.lockmouse()` holds the pointer so that `mousedelta()` keeps reporting motion past the window's edge, and returns the method in use. `inp.unlockmouse()` releases it and `inp.mouselocked` is the method or `None`. Lock from a click, so that the pointer is over the terminal, and bind a key that unlocks. The lock pauses while the terminal is unfocused (with `watchfocus`) and ends with the session. Deltas are fractional while locked.
+
+| Method | Used on | How it works |
+|---|---|---|
+| `win32` | Windows | the pointer is warped back to the middle of the window |
+| `macos` | macOS | the pointer is warped back to where it was locked |
+| `x11` | Linux with X11 | the pointer is warped back to the middle of the window |
+| `evdev` | Linux, including Wayland and the console | mice are read and grabbed directly; needs read access to `/dev/input`, usually by joining the `input` group, which also lets any of your programs read every key and mouse. Touchpads are not grabbed and behave as in `terminal` |
+| `terminal` | SSH and everything else | nothing is locked; holding the pointer at the window's edge keeps turning |
+
+`lockmouse('terminal')` or another name forces a method and raises `RuntimeError` if it is unavailable.
+
+### Text input
+
+```python
+def start(self, scene, session):
+    scene.obj().create(x=1, y=-1, fixed=True, textinput={'prompt': '$ ', 'inp': session.inp, 'submit': self.run})
+```
+
+The `textinput` component draws the prompt, the text and a cursor as the object's text. A single line edits like a shell: arrows, `Home`, `End`, word movement with `Ctrl` or `Alt`, `Ctrl+A/E/B/F/W/U/K/Y/T/D`, `Alt+D/U/L/C/.`, undo with `Ctrl+_`, history with up and down, reverse search with `Ctrl+R`, `Tab` completion, `Insert` to overwrite, paste, and clicking to place the cursor. `Ctrl+C` still interrupts the program.
+
+```python
+scene.obj().create(x=1, y=-1, fixed=True, textinput={'inp': session.inp, 'multiline': True, 'width': 60, 'height': 12,
+                                                     'numbers': True, 'submit': self.save})
+```
+
+With `multiline` it works like a text editor:
+
+- `Enter` adds a line and keeps the indentation. `Alt+Enter` sends the whole text to `submit` and keeps it (`Ctrl+Enter` and `Ctrl+S` too, where the terminal reports them).
+- Up, down, `Page Up` and `Page Down` move by lines and keep the column. `Home` goes to the first non-blank, then to the margin. `Ctrl+Home` and `Ctrl+End` go to the ends of the text.
+- `Shift` with a movement key, or dragging the mouse, selects. `Ctrl+A` selects all, `Ctrl+X` cuts, `Alt+W` or `Ctrl+Insert` copies, `Ctrl+V` or `Shift+Insert` pastes. Copied text is also offered to the system clipboard, which some terminals ignore.
+- `Tab` and `Shift+Tab` indent and unindent. `Ctrl+Z` undoes and `Ctrl+Y` redoes.
+- `height` rows are shown and follow the cursor, and the mouse wheel scrolls them. `width` wraps long lines, or scrolls sideways with `wrap=False`. `numbers` adds line numbers.
+
+`entersubmits=True` turns a multiline input into a chat box instead: `Enter` sends and clears, `Alt+Enter` adds a line.
+
+The cursor highlights the character under it in `cursorcolor`. `cursorchar` draws a symbol such as `'_'`, `'|'` or `'▌'` in that cell instead.
+
+Settings are `value`, `prompt`, `width`, `height`, `wrap`, `numbers`, `tabsize`, `mask` (for passwords), `multiline`, `entersubmits`, `active`, `inp`, `completer(value, cursor)`, `history`, `cursorchar`, `cursorcolor`, `selectioncolor`, `capture`, and the callbacks `submit(value)`, `cancel()` for `Esc` and `eof()` for `Ctrl+D` on an empty input. `obj.textinput.insert(text)` and `clear()` change the text, and `selection` reads it.
+
+While an active input has `capture` on, `onpress` and `onkey` presses do not fire and `held()` is false, so typing does not trigger controls. `inp.ontext(callback)` gives the same typed text to your own code as `callback(kind, value, ctrl, alt, shift)`, where `kind` is `'text'`, `'key'` or `'paste'`.
 
 **How accurate `held()` and `onrelease()` are depends on the input backend.** The engine uses the first one that works:
 

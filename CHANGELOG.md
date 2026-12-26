@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- New `textinput` component: a drawn cursor with a custom symbol and colour, shell-style line editing for a single line, and text editor behaviour with `multiline`.
+- New `inp.lockmouse()`, `unlockmouse()` and `mouselocked`, which `mousedelta()` follows, and `inp.ontext` for typed text.
+- The kitty keyboard protocol is now asked to report the typed text of keys.
+
 - Fixed: with the native core, animated scenes stalled now and then, longer each time, because painted grids were kept until thousands had piled up.
 
 3D additions and fixes:

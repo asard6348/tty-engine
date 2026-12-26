@@ -7,6 +7,7 @@ except Exception:
     keyboard = None
 
 from . import ansi
+from . import mouselock
 from .terminal import Terminal
 
 _WINDOWS = sys.platform == 'win32'
@@ -749,6 +750,13 @@ class inp():
         self._mouse_held  = set() # 0=left, 1=middle, 2=right
         self._mouse_wheel = 0
         self._mouse_cbs   = []
+        self._mouse_reports = 0
+        self._lock        = None
+        self._motion_kept = False
+        self._moved       = [0.0, 0.0]
+        self._text_cbs    = []
+        self._paste       = None
+        self._cr          = False
         self._buf         = '' # raw stdin accumulation buffer
         self._buf_t       = 0.0
         self._interrupt   = False
@@ -835,6 +843,8 @@ class inp():
             if self.wf:
                 self._enable_focus_reporting()
             self._enable_mouse()
+            if self._text_cbs:
+                self._write(ansi.mode(2004, True))
             if self._kb_is_fallback:
                 self._start_kitty_probe()
 
@@ -1136,18 +1146,39 @@ class inp():
         stale = bool(self._buf_t) and (now - self._buf_t) >= _ESC_TIMEOUT
         i = 0
         while i < n:
+            if self._paste is not None:
+                end = ansi.csi('201', '~')
+                j = buf.find(end, i)
+                if j < 0:
+                    keep = next((k for k in range(min(len(end) - 1, n - i), 0, -1) if end.startswith(buf[n - k:])), 0)
+                    self._paste += buf[i:n - keep]
+                    i = n - keep
+                    break
+                text, self._paste = self._paste + buf[i:j], None
+                self._type('paste', text.replace('\r\n', '\n').replace('\r', '\n'))
+                i = j + len(end)
+                continue
             c = buf[i]
             if c != ansi.ESC:
+                self._type_char(c)
                 name = self._char_to_keyname(c)
                 if name:
                     self._stdin_press(name)
                 i += 1; continue
             if i + 1 >= n:
                 if stale:
+                    self._type('key', 'esc')
                     self._stdin_press('esc')
                     i += 1; continue
                 break
             nxt = buf[i + 1]
+            if self._text_cbs and nxt not in (ansi.CSI_INTRO, ansi.SS3_INTRO, ansi.ESC):
+                self._type_char(nxt, alt=True)
+                self._stdin_press('esc')
+                name = self._char_to_keyname(nxt)
+                if name:
+                    self._stdin_press(name)
+                i += 2; continue
             if nxt == ansi.CSI_INTRO:
                 if buf.startswith(ansi.CSI + 'M', i):
                     if n - i < 6:
@@ -1170,8 +1201,10 @@ class inp():
                     break
                 name = _SS3_KEYS.get(buf[i + 2])
                 if name:
+                    self._type('key', name)
                     self._stdin_press(name)
                 i += 3; continue
+            self._type('key', 'esc')
             self._stdin_press('esc')
             i += 1
         left = buf[i:]
@@ -1193,12 +1226,13 @@ class inp():
         if params[:1] == '?':
             if final == 'u' and self._kitty_state == 'probing':
                 self._kitty_state = 'on'
-                self._write(ansi.csi('>11', 'u'))
+                self._write(ansi.csi('>27', 'u'))
             elif final == 'c' and self._kitty_state == 'probing':
                 self._kitty_state = 'off'
                 self._fall_to_kernel()
             return
         if final == 'Z':
+            self._type('key', 'tab', shift=True)
             self._term_event('tab', ('t', 'tab'), 1)
             return
         if final not in 'u~' and final not in _ARROW_LETTERS:
@@ -1219,6 +1253,11 @@ class inp():
         if final == 'u' and code == _KITTY_KEY_C and mods & _KITTY_CTRL and ev != 3:
             self._interrupt = True
             return
+        if final == '~' and code == 200 and self._text_cbs:
+            self._paste = ''
+            return
+        if self._text_cbs and ev != 3:
+            self._type_csi(code, mods, final, f)
         if final == 'u':
             name, ident = _kitty_name(code), ('t', code)
         elif final == '~':
@@ -1227,6 +1266,74 @@ class inp():
             name = _ARROW_LETTERS[final]; ident = ('t', name)
         if name:
             self._term_event(name, ident, ev)
+
+    def _type(self, kind, value, ctrl=False, alt=False, shift=False):
+        for callback, active, _ in [h for h in self._text_cbs if h[1] is None or h[1]()]:
+            callback(kind, value, ctrl, alt, shift)
+
+    def _type_char(self, ch, alt=False):
+        if not self._text_cbs:
+            return
+        cr, self._cr = self._cr, ch == '\r'
+        if ch in ('\r', '\n'):
+            if not (cr and ch == '\n'):
+                self._type('key', 'enter', alt=alt)
+        elif ch == '\t':
+            self._type('key', 'tab', alt=alt)
+        elif ch in ('\x7f', '\x08'):
+            swapped = _WINDOWS and not self._win_vt_in
+            self._type('key', 'backspace', ctrl=ch == ('\x7f' if swapped else '\x08'), alt=alt)
+        elif ord(ch) < 32:
+            name = chr(ord(ch) + 96) if 1 <= ord(ch) <= 26 else '_' if ord(ch) == 31 else None
+            if name:
+                self._type('key', name, ctrl=True, alt=alt)
+        elif ch.isprintable():
+            if alt:
+                self._type('key', ch.lower(), alt=True, shift=ch.isupper())
+            else:
+                self._type('text', ch)
+
+    def _type_csi(self, code, mods, final, fields):
+        shift, alt, ctrl = bool(mods & 1), bool(mods & 2), bool(mods & 4)
+        if final != 'u':
+            name = _TILDE_KEYS.get(code) if final == '~' else _ARROW_LETTERS[final]
+            if name:
+                self._type('key', name, ctrl, alt, shift)
+            return
+        try:
+            text = ''.join([chr(int(v)) for v in fields[2].split(':') if v]) if len(fields) > 2 else ''
+        except (ValueError, OverflowError):
+            text = ''
+        name = _kitty_name(code)
+        if text and text.isprintable() and (not mods & 14 or mods & 6 == 6):
+            self._type('text', text)
+        elif not name:
+            return
+        elif name == 'space' and not (ctrl or alt):
+            self._type('text', ' ')
+        elif ctrl or alt or len(name) > 1:
+            self._type('key', name, ctrl, alt, shift)
+        else:
+            self._type('text', name.upper() if mods & 65 else name)
+
+    def _captured(self):
+        for _, active, capture in self._text_cbs:
+            if (active is None or active()) and (capture() if callable(capture) else capture):
+                return True
+        return False
+
+    def ontext(self, callback, active=None, capture=True):
+        handle = (callback, active, capture)
+        if not self._text_cbs and self._term:
+            self._write(ansi.mode(2004, True))
+        self._text_cbs.append(handle)
+        return handle
+
+    def _dropped_text(self):
+        if not self._text_cbs:
+            self._paste = None
+            if self._term:
+                self._write(ansi.mode(2004, False))
 
     def _set_focus(self, value):
         with self.lock:
@@ -1253,6 +1360,7 @@ class inp():
     def _handle_sgr(self, btn, x, y, action):
         self._mouse_x, self._mouse_y = x, y
         self._mouse_seen = True
+        self._mouse_reports += 1
         is_scroll = btn & 64
         is_motion = btn & 32
         button    = btn & 3
@@ -1273,6 +1381,7 @@ class inp():
     def _handle_x10(self, b, x, y):
         self._mouse_x, self._mouse_y = x, y
         self._mouse_seen = True
+        self._mouse_reports += 1
         btn = b & 3
         if b & 64:
             if btn > 1:
@@ -1306,8 +1415,12 @@ class inp():
     def update(self):
         now = time.monotonic()
         self._mouse_wheel = 0
+        typing = self._captured()
         self._buf += self._read_raw()
         self._parse_input(now)
+        typing = self._captured() or typing
+        if self._lock:
+            self._poll_lock()
         if self._interrupt:
             self._interrupt = False
             signal.raise_signal(signal.SIGINT)
@@ -1339,6 +1452,8 @@ class inp():
                 if getattr(event, 'silent', False):
                     continue
                 down = event.event_type == 'down'
+                if down and typing:
+                    continue
                 self._fire_key(event.name, 'press' if down else 'release')
                 table = self._press_cbs if down else self._release_cbs
                 for entry in list(table.get(event.name, ())):
@@ -1398,7 +1513,7 @@ class inp():
         # legacy_hold for this call, so a developer can bridge the OS
         # repeat-start gap (often 250-600 ms) for actions like a persistent jump.
         # Ignored by the `keyboard`, kitty and kernel tiers, which report real releases.
-        if not self.focused:
+        if not self.focused or self._captured():
             return False
         pressed = self._pressed_keys
         if delay is not None and self._legacy_mode():
@@ -1478,6 +1593,10 @@ class inp():
     def off(self, handle):
         if isinstance(handle, (list, tuple)) and handle and isinstance(handle[0], tuple):
             return any([self.off(h) for h in handle])
+        if any(h is handle for h in self._text_cbs):
+            self._text_cbs = [h for h in self._text_cbs if h is not handle]
+            self._dropped_text()
+            return True
         for table in ('_key_cbs', '_mouse_cbs'):
             held = getattr(self, table)
             if any(h is handle for h in held):
@@ -1499,6 +1618,9 @@ class inp():
         self._release_cbs.clear()
         self._key_cbs.clear()
         self._mouse_cbs.clear()
+        if self._text_cbs:
+            self._text_cbs.clear()
+            self._dropped_text()
         self.keyboard.unhook_all()
 
     #MOUSE API
@@ -1506,7 +1628,51 @@ class inp():
     def mouse(self): # actual mouse position
         return (self._mouse_x, self._mouse_y)
 
+    def lockmouse(self, backend=None):
+        if self._lock is None:
+            self._lock = mouselock.MouseLock(backend)
+            self._moved = [0.0, 0.0]
+            if self._term:
+                self._motion_kept = self.track_motion or getattr(self._term, '_modes', {}).get(1003) == 1
+                self._write(ansi.mode(1003, True))
+        return self._lock.mode
+
+    def unlockmouse(self):
+        lock, self._lock = self._lock, None
+        if lock is None:
+            return
+        lock.close()
+        self._mouse_last = None
+        if self._term and not self._motion_kept:
+            self._write(ansi.mode(1003, False))
+            self._enable_mouse()
+
+    @property
+    def mouselocked(self):
+        return self._lock.mode if self._lock else None
+
+    def _poll_lock(self):
+        if self.wf and not self.focused:
+            self._lock.suspend()
+        else:
+            self._lock.resume()
+        x, y, events = self._lock.poll(self.mouse, self._mouse_reports)
+        self._moved = [self._moved[0] + x, self._moved[1] + y]
+        for kind, data in events:
+            if kind == 'wheel':
+                self._mouse_wheel += data
+                data = self._mouse_wheel
+            elif kind == 'click':
+                self._mouse_held.add(data)
+            else:
+                self._mouse_held.discard(data)
+            self._fire_mouse(kind, self._mouse_x, self._mouse_y, data)
+
     def mousedelta(self):
+        if self._lock:
+            found, self._moved = tuple(self._moved), [0.0, 0.0]
+            self._mouse_last = None
+            return found
         if not self._mouse_seen:
             return (0, 0)
         last, self._mouse_last = self._mouse_last, (self._mouse_x, self._mouse_y)
@@ -1549,7 +1715,10 @@ class inp():
         if self._cleaned:
             return
         self._cleaned = True
+        self.unlockmouse()
         if self._term:
+            if self._text_cbs:
+                self._write(ansi.mode(2004, False))
             self._disable_mouse()
             if self.wf:
                 self._disable_focus_reporting()
