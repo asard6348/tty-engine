@@ -5,14 +5,11 @@
 3D additions and fixes:
 
 Added:
-- `camera.first_person`, and `pathfind(partial=True)`.
-- Fixed `fg`, `bg`, `alpha` and `bgalpha` being ignored on sprites and turned text in projected scenes.
-- `scene.overlap` only tests the cells near the point.
-- 3D rigid bodies (`scene.space`), parent-child links (`scene.attach`), 3D sun and point lights with shadows (`scene.lighting`), OBJ models (`styler.model`), `camera.avoid` and `scene.pathfind`.
-- `camera.orbit`, `lookfrom`, `aim`, `move`, `focal`, `basis`, `eye`, `screen`, `ray` and `world`.
-- `lens.fov` and `lens.zoom`.
-- `scene.raycast`, `scene.pick` and `scene.overlap`.
-- `billboard=True` objects.
+- Camera controls: `camera.first_person`, `orbit`, `lookfrom`, `aim`, `move`, `avoid`, `focal`, `basis`, `eye`, `screen`, `ray` and `world`, plus `lens.fov` and `lens.zoom`.
+- `scene.raycast`, `pick`, `overlap`, `slide` and `pathfind`.
+- 3D rigid bodies (`scene.space`), parent-child links (`scene.attach`), and 3D sun and point lights with shadows (`scene.lighting`).
+- OBJ models (`styler.model`), `billboard=True` objects, and `fixed=True` objects for head-up displays.
+- `inp.mousedelta` for mouse look.
 - `pen.down`, `pen.move` and `pen.cut` take points with three or more values.
 
 Changed:

@@ -10,14 +10,19 @@ def blocked(objs, ignore):
         t = getattr(obj, 'transform', None)
         if t is None or id(obj) in skip or not t.show or not t.projected or t.billboard:
             continue
-        for cell in t.volume.cells():
-            found.add(cell[:3])
+        key = (t._rev, tuple(t._p), tuple(t._turns.items()), t._rotation, id(t._sprite), t.rtext)
+        held = t.__dict__.get('_path_cache')
+        if held is None or held[0] != key:
+            held = t.__dict__['_path_cache'] = (key, frozenset([cell[:3] for cell in t.volume.cells()]), t._sprite)
+        found.update(held[1])
     return found
 
 
-def path(solid, start, goal, aspect=0.5, ground=False, diagonal=True, size=(1, 1, 1), margin=4, limit=50000, partial=False):
+def path(solid, start, goal, aspect=0.5, ground=False, diagonal=True, size=(1, 1, 1), margin=4, limit=50000, partial=False, flat=False):
     start = tuple([int(v) for v in start[:3]])
     goal = tuple([int(v) for v in goal[:3]])
+    if flat:
+        goal = (goal[0], start[1], goal[2])
     every = list(solid) + [start, goal]
     low = [min([c[i] for c in every]) - margin for i in range(3)]
     high = [max([c[i] for c in every]) + margin for i in range(3)]
@@ -36,6 +41,8 @@ def path(solid, start, goal, aspect=0.5, ground=False, diagonal=True, size=(1, 1
                  if (x or z) and (diagonal or not (x and z))]
     else:
         moves = [m for m in itertools.product((-1, 0, 1), repeat=3) if any(m) and (diagonal or sum(map(abs, m)) == 1)]
+    if flat:
+        moves = [m for m in moves if not m[1]]
     moves = [(m, math.sqrt(sum([(v * s) ** 2 for v, s in zip(m, scale)]))) for m in moves]
 
     def guess(c):

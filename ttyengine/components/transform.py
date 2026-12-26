@@ -64,11 +64,11 @@ class transform(_change_callback, _lerpable, _keyed):
         'flip',
         'shadow',
         'show', 'spaces', 'z',
-        'billboard',
+        'billboard', 'fixed',
     ]
     _default = True
     _settings = ('x', 'y', 'text', 'rtext', 'htext', 'rotation', 'aspect', 'fg', 'bg', 'alpha', 'bgalpha',
-                 'flip', 'shadow', 'show', 'spaces', 'z', 'billboard')
+                 'flip', 'shadow', 'show', 'spaces', 'z', 'billboard', 'fixed')
 
     def __init__(self, obj, **kwargs):
         self.obj = obj
@@ -88,6 +88,9 @@ class transform(_change_callback, _lerpable, _keyed):
         self._sprite = held if isinstance(held, _sprite.sprite) else None
         self.projected = kwargs.get('projected', True) is not False
         self.billboard = bool(kwargs.get('billboard', False))
+        self._fixed = False
+        if kwargs.get('fixed'):
+            self.fixed = True
         self._turns = {}
         raw = kwargs.get('text', '')
         if self._sprite is not None and not raw:
@@ -235,6 +238,22 @@ class transform(_change_callback, _lerpable, _keyed):
         if value is not None:
             self.text = value.footprint()
         self._change('sprite', old)
+
+    @property
+    def fixed(self):
+        return self._fixed
+
+    @fixed.setter
+    def fixed(self, value):
+        value = bool(value)
+        if value == self._fixed:
+            return
+        self._fixed = value
+        self.projected = not value
+        if value:
+            self.scene._pinned.add(self)
+        else:
+            self.scene._pinned.discard(self)
 
     def _turn(self, plane, value, name):
         old = self._turns.get(plane, 0.0)
@@ -1894,7 +1913,7 @@ class transform(_change_callback, _lerpable, _keyed):
         self._stylecheck()
         text = self.vtext
         sc = self.scene
-        if not text or (not sc.lights and sc.ambient >= 1):
+        if not text or self._fixed or (not sc.lights and sc.ambient >= 1):
             return text
         from .light import light
         lights = self._lights_near(text)
@@ -1908,6 +1927,8 @@ class transform(_change_callback, _lerpable, _keyed):
         if not self.show:
             return (0, 0, '', 0, 0)
         p = self._p
+        if self._fixed:
+            camx = camy = 0
         return (
             int((p[0] + self.vx - camx + 0.5) // 1),
             -int((p[1] + self.vy - camy + 0.5) // 1),

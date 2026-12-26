@@ -631,7 +631,7 @@ def raycast(cam, objs, origin, direction=None, to=None, distance=None, ignore=()
     return found[0] if found else None
 
 
-def overlap(cam, objs, center, radius, ignore=(), where=None):
+def overlap(cam, objs, center, radius, ignore=(), where=None, measure=False):
     n = cam.n
     a = cam.a
     center = list(center) + list(cam.cam[len(center):n])
@@ -677,4 +677,40 @@ def overlap(cam, objs, center, radius, ignore=(), where=None):
                 best = total
         if best is not None:
             found.append((math.sqrt(best), len(found), obj))
-    return [obj for _, _, obj in sorted(found, key=lambda item: item[:2])]
+    found.sort(key=lambda item: item[:2])
+    if measure:
+        return [(gap, obj) for gap, _, obj in found]
+    return [obj for _, _, obj in found]
+
+
+def slide(cam, objs, point, delta, radius, ignore=(), where=None):
+    point = list(point) + list(cam.cam[len(point):cam.n])
+    delta = list(delta) + [0.0] * (len(point) - len(delta))
+    size = math.sqrt((delta[0] * cam.a) ** 2 + sum([v * v for v in delta[1:]]))
+    if not size:
+        return tuple(point)
+    steps = min(64, max(1, math.ceil(size / max(radius, 0.25))))
+
+    def gaps(at):
+        return {id(o): gap for gap, o in overlap(cam, objs, at, radius, ignore, where, True)}
+
+    held = gaps(point)
+
+    def attempt(move):
+        nonlocal held
+        at = [p + m for p, m in zip(point, move)]
+        near = gaps(at)
+        if any([gap < held.get(key, radius) - 1e-9 for key, gap in near.items()]):
+            return False
+        point[:] = at
+        held = near
+        return True
+
+    part = [v / steps for v in delta]
+    for _ in range(steps):
+        if attempt(part):
+            continue
+        for i, value in enumerate(part):
+            if value:
+                attempt([value if k == i else 0.0 for k in range(len(part))])
+    return tuple(point)

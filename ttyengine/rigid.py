@@ -280,9 +280,9 @@ class Body:
 class Space:
     def __init__(self, scene):
         self.scene = scene
-        self.gravity = (0.0, -20.0, 0.0)
+        self.gravity = (0.0, -0.01, 0.0)
         self.substeps = 4
-        self.damping = 0.05
+        self.damping = 0.001
         self.bodies = {}
 
     def add(self, obj, shape='box', mass=1.0, static=False, bounce=0.2, friction=0.5):
@@ -357,7 +357,7 @@ class Space:
                              + _dot(_cross(b.turn(_cross(rb, d)), rb), d))
                         mass.append(1.0 / k if k > 0 else 0.0)
                     speed = _dot(self._relative(a, b, ra, rb), n)
-                    target = -speed * max(a.bounce, b.bounce) if speed < -1.0 else 0.0
+                    target = -speed * max(a.bounce, b.bounce) if speed < -0.02 else 0.0
                     contacts.append([a, b, ra, rb, (n, t1, t2), mass, target, [0.0, 0.0, 0.0],
                                      math.sqrt(a.friction * b.friction)])
                 fixes.append((a, b, n, max([d for _, d in points])))

@@ -414,7 +414,7 @@ Key names include letters, digits, `up`, `down`, `left`, `right`, `space`, `esc`
 
 Callbacks can be removed again with `offpress`, `offrelease`, `off(handle)` and `offall`.
 
-Mouse state is also available directly: `inp.mouse` is the current position, `inp.mouseheld(button)` tells whether a button is down (`0` left, `1` middle, `2` right) and `inp.wheel` is the last wheel step (`1` up, `-1` down, `0` none). `onmouse('move', ...)` fires for motion with or without a button held.
+Mouse state is also available directly: `inp.mouse` is the current position, `inp.mouseheld(button)` tells whether a button is down (`0` left, `1` middle, `2` right) and `inp.wheel` is the last wheel step (`1` up, `-1` down, `0` none). `onmouse('move', ...)` fires for motion with or without a button held. `inp.mousedelta()` returns how far the mouse moved since the last call, for mouse look; a terminal cannot lock the pointer, so it stops at the window's edge.
 
 **How accurate `held()` and `onrelease()` are depends on the input backend.** The engine uses the first one that works:
 
@@ -728,7 +728,17 @@ scene.camera.screen((x, y, z))              # (column, row, scale), or None behi
 
 Points are in world units (`x` and `y` in cells), with one value per axis; missing values are taken from the camera. Directions are in the same units, and `distance` is measured with `x` scaled by `aspect`. `hit.cell` is the world cell that was hit and `hit.coord` the cell of the object's text or sprite. Rays test the drawn cells of every shown object, treat `z` as a real depth even in a flat scene, and skip `projected=False` objects.
 
-**Billboards.** `scene.obj().create('(o)', 0, 0, billboard=True)` keeps an object facing the camera, for items, labels and characters in a 3D scene. Billboards are not lit.
+**Billboards.** `scene.obj().create('(o)', 0, 0, billboard=True)` keeps an object facing the camera, for items, labels and characters in a 3D scene.
+
+**Head-up display.** `scene.obj().create('HP 100', 0, 0, fixed=True, spaces=True)` stays at that place in the view while the camera moves and turns. It is drawn over the 3D scene, is not lit, and rays and `overlap` ignore it.
+
+**Moving with collisions.**
+
+```python
+player_pos = scene.slide(player_pos, (dx, 0, dz), radius=0.5, where=lambda o: o in solids)
+```
+
+`slide()` returns where a sphere ends up after moving from a point: it stops at objects, slides along them, and lets a point that is already too close move away. Pass other characters in `where` to keep them apart.
 
 **Drawing and cutting in depth.**
 
@@ -747,14 +757,14 @@ if hit:
     pen.down(hit.point)
 ```
 
-**Rigid bodies in 3D.** `scene.space` is a separate 3D physics world with full rotation, stepped by the scene's tick. Adding an object turns its flat physics off.
+**Rigid bodies in 3D.** `scene.space` is a separate 3D physics world with full rotation, stepped by the scene's tick. Like the flat physics, it counts in ticks. Adding an object turns its flat physics off.
 
 ```python
-scene.space.gravity = (0, -20, 0)
+scene.space.gravity = (0, -0.01, 0)                       # per tick per tick, the default
 scene.space.add(floor, static=True)                       # shape='box' (default), 'sphere' or 'mesh' (static only)
 body = scene.space.add(crate, mass=2, bounce=0.3, friction=0.6)
 body.velocity = (10, 0, 0)
-body.spin = (0, 90, 0)                                    # degrees per second about x, y, z
+body.spin = (0, 90, 0)                                    # degrees per tick about x, y, z
 body.push((0, 20, 0), at=point)                           # impulse; off-centre points make it spin
 body.thrust((0, 0, -5))                                   # force for the next tick
 body.ontouch = lambda other, normal: None
@@ -782,7 +792,7 @@ lamp = scene.lighting.point((10, 8, 5), color=(255, 180, 90), range=40)
 scene.lighting.remove(lamp)
 ```
 
-Faces are lit by their angle to each light, and `shadows=True` casts a ray from every lit screen cell, which costs more with many objects. These lights are independent of the flat `light` component. Billboards are not lit.
+Faces are lit by their angle to each light, and `shadows=True` casts a ray from every lit screen cell, which costs more with many objects. These lights are independent of the flat `light` component. Billboards are lit too, more softly, and cast no shadow.
 
 **Models.** `session.styler.model('ship.obj', size=20)` turns a Wavefront OBJ file into a sprite of cells. `filled=True` fills closed models, `color=` overrides the `.mtl` diffuse colours, and `char=` picks the cell character. Textures are not read.
 
@@ -793,7 +803,7 @@ scene.camera.avoid(hero, distance=40)        # call each frame: pulls the eye in
 path = scene.pathfind(start, goal, ignore=[hero], ground=True)   # list of world cells, or None
 ```
 
-`partial=True` returns the way to the closest reachable cell when the goal can't be reached. `ground=True` walks on solid cells and climbs one cell steps; without it the path may fly. `size=(w, h, d)` gives the mover's size in cells.
+`partial=True` returns the way to the closest reachable cell when the goal can't be reached. `flat=True` stays on the start's height, which is much faster on open floors. `ground=True` walks on solid cells and climbs one cell steps; without it the path may fly. `size=(w, h, d)` gives the mover's size in cells.
 
 **How projected scenes are drawn.** A sprite whose layers are at most one unit apart is a solid: only the faces next to an empty cell are drawn, faces turned away from the eye are skipped, and each screen cell takes the nearest face under its centre. Layers farther apart and plain text are flat sheets. Objects outside the view are skipped before any of this work, and geometry is cut at `lens.near`. The same step runs in the native core when it is available.
 

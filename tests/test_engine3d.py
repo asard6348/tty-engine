@@ -42,7 +42,7 @@ class RigidTests(unittest.TestCase):
             sc.tick(True)
         centre = pose.read(box.transform)[0]
         self.assertAlmostEqual(centre[1], -10 + 2, delta=0.3)
-        self.assertLess(sum(v * v for v in sc.space.bodies[box].v), 0.2)
+        self.assertLess(sum(v * v for v in sc.space.bodies[box].v), 0.001)
 
     def test_an_off_centre_push_spins(self):
         sc = make_scene()
@@ -130,6 +130,35 @@ class ViewTests(unittest.TestCase):
         self.assertIsNone(sc.pathfind((0, 0, 0), (10, 0, 0)))
         route = sc.pathfind((0, 0, 0), (10, 0, 0), partial=True)
         self.assertLessEqual(abs(route[-1][0] - 10) + abs(route[-1][2]), 2)
+
+
+class ControlTests(unittest.TestCase):
+    def test_slide_follows_a_wall_and_backs_out_of_it(self):
+        sc = make_scene()
+        block(sc, (1, 4, 20), 10, 2, -10)
+        x, y, z = sc.slide((6, 0, 0), (6, 0, 3), 0.5)
+        self.assertLess(x, 10)
+        self.assertAlmostEqual(z, 3)
+        self.assertLess(sc.slide((9.4, 0, 0), (-2, 0, 0), 0.5)[0], 8)
+
+    def test_flat_path_stays_on_its_level(self):
+        sc = make_scene()
+        block(sc, (1, 5, 1), 5, 2)
+        route = sc.pathfind((0, 0, 0), (10, 3, 0), flat=True)
+        self.assertEqual({c[1] for c in route}, {0})
+        self.assertEqual(route, sc.pathfind((0, 0, 0), (10, 0, 0), flat=True))
+
+    def test_fixed_objects_ignore_the_camera(self):
+        sc = make_scene()
+        sc.obj().create('HUD', 1, -1, fixed=True)
+        before = shown(sc)
+        self.assertEqual(sorted(before.values()), ['D', 'H', 'U'])
+        sc.camera.transform.x += 7
+        sc.camera.transform.yrotation = 30
+        sc.tick(True)
+        out = sc.render(full=True)
+        self.assertIn('HUD', out)
+        self.assertEqual(set(shown(sc)), set(before))
 
 
 if __name__ == '__main__':

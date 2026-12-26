@@ -222,7 +222,7 @@ class obj:
             return _attrs['x'] if ok else None
         if key == 'sprite':
             return _attrs['x'] if isinstance(value, _sprite.sprite) else None
-        if key in ('projected', 'billboard'):
+        if key in ('projected', 'billboard', 'fixed'):
             return _attrs['x'] if isinstance(value, bool) else None
         index = self.scene._axes.index
         if key in index:
@@ -437,6 +437,7 @@ class Scene:
         self.framerate = 60
         self._axes = _ax.DEFAULT
         self._spun = weakref.WeakSet()
+        self._pinned = weakref.WeakSet()
         self._canvas = Canvas(self, 120, 30)
         self._view = View(self, 120, 30)
         self._last = None
@@ -621,7 +622,7 @@ class Scene:
                         lgt.step()
                 break
         if self._space is not None:
-            self._space.step(1 / self.framerate, physics)
+            self._space.step(1, physics)
         if self._hierarchy is not None:
             self._hierarchy.step()
         if dbg is not None:
@@ -728,9 +729,9 @@ class Scene:
     def detach(self, child):
         return None if self._hierarchy is None else self._hierarchy.detach(child)
 
-    def pathfind(self, start, goal, ignore=(), ground=False, diagonal=True, size=(1, 1, 1), margin=4, limit=50000, partial=False):
+    def pathfind(self, start, goal, ignore=(), ground=False, diagonal=True, size=(1, 1, 1), margin=4, limit=50000, partial=False, flat=False):
         solid = _navigation.blocked(self.objs, ignore)
-        return _navigation.path(solid, start, goal, self.aspect or 0.5, ground, diagonal, size, margin, limit, partial)
+        return _navigation.path(solid, start, goal, self.aspect or 0.5, ground, diagonal, size, margin, limit, partial, flat)
 
     def projected(self):
         camera = self.camera
@@ -751,6 +752,9 @@ class Scene:
 
     def overlap(self, center, radius, ignore=(), where=None):
         return _spatial.overlap(self.camera.projector(), self.objs, center, radius, ignore, where)
+
+    def slide(self, point, delta, radius=0.5, ignore=(), where=None):
+        return _spatial.slide(self.camera.projector(), self.objs, point, delta, radius, ignore, where)
 
     def iround(self, x):
         return int((x + 0.5) // 1)

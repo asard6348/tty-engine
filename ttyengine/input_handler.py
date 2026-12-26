@@ -744,6 +744,8 @@ class inp():
         # ── mouse (raw VT sequence parser) ────────────────────────────────
         self._mouse_x     = 0
         self._mouse_y     = 0
+        self._mouse_seen  = False
+        self._mouse_last  = None
         self._mouse_held  = set() # 0=left, 1=middle, 2=right
         self._mouse_wheel = 0
         self._mouse_cbs   = []
@@ -1250,6 +1252,7 @@ class inp():
 
     def _handle_sgr(self, btn, x, y, action):
         self._mouse_x, self._mouse_y = x, y
+        self._mouse_seen = True
         is_scroll = btn & 64
         is_motion = btn & 32
         button    = btn & 3
@@ -1269,6 +1272,7 @@ class inp():
 
     def _handle_x10(self, b, x, y):
         self._mouse_x, self._mouse_y = x, y
+        self._mouse_seen = True
         btn = b & 3
         if b & 64:
             if btn > 1:
@@ -1501,6 +1505,14 @@ class inp():
     @property
     def mouse(self): # actual mouse position
         return (self._mouse_x, self._mouse_y)
+
+    def mousedelta(self):
+        if not self._mouse_seen:
+            return (0, 0)
+        last, self._mouse_last = self._mouse_last, (self._mouse_x, self._mouse_y)
+        if last is None:
+            return (0, 0)
+        return (self._mouse_x - last[0], self._mouse_y - last[1])
 
     @property
     def wheel(self): # actual mouse wheel delta

@@ -76,7 +76,7 @@ class Lighting:
                 found.append((None, spin(cam.iso(point), cam.planes), tint, light.range, light.shadows))
         return casters, found
 
-    def level(self, cam, setup, point, normal, bias):
+    def level(self, cam, setup, point, normal, bias, soft=False):
         casters, lights = setup
         total = [self.ambient] * 3
         n = cam.n
@@ -92,6 +92,8 @@ class Lighting:
                 vec = [v / limit for v in delta]
                 fade = 1.0 - limit / reach
             facing = vec[0] * normal[0] + vec[1] * normal[1] + vec[2] * normal[2]
+            if soft:
+                facing = 0.5 + 0.5 * facing
             if facing <= 0:
                 continue
             if shadows and any([_spatial._cast(t, fr, start, vec, limit) is not None for t, fr in casters]):
@@ -123,7 +125,7 @@ class Lighting:
             found = self._cache[key] = (char, rest)
         return found
 
-    def draw(self, cam, fr, mesh, setup, draw, cells, buf):
+    def draw(self, cam, fr, mesh, setup, draw, cells, buf, soft=False):
         groups = {}
         for face in mesh.faces:
             groups.setdefault((face.normal, face.sign), []).append(face)
@@ -149,7 +151,7 @@ class Lighting:
                     eye = (-point[0], -point[1], cam.f - z) if cam.f else (0.0, 0.0, 1.0)
                     if sum([a * b for a, b in zip(eye, normal)]) < 0:
                         facing = [-v for v in normal]
-                level = self.level(cam, setup, point, facing, 0.55 if plate else 0.03)
+                level = self.level(cam, setup, point, facing, 0.55 if plate else 0.03, soft)
                 out.append((row, col, z, len(lit), dist))
                 lit.append(self.tint(cells[index], level))
             buf.put(out, lit)

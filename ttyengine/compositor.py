@@ -919,11 +919,7 @@ class Compositor:
             return
         fr.base = base
         try:
-            if t.billboard:
-                faces = _spatial.quads(cam, fr, found)
-                buf.put(draw(faces, cam.cx, cam.cy, cam.a, cam.zoom, cam.f, cam.near, cam.far, cam.view), cells)
-            else:
-                sc.lighting.draw(cam, fr, found, setup, draw, cells, buf)
+            sc.lighting.draw(cam, fr, found, setup, draw, cells, buf, t.billboard)
         finally:
             fr.base = held
 
@@ -1174,7 +1170,7 @@ class Compositor:
     def _store_eligible(self, sc, live, proj):
         return (_nat is not None and self.native and live and not proj
                 and all(not l.on or l._affect is None or hasattr(l._affect, 'transform') for l in sc.lights)
-                and not self.roll(sc) and not ansi.wrapped())
+                and not self.roll(sc) and not ansi.wrapped() and not sc._pinned)
 
     def _sync_store(self, sc, mirror, same, camx, camy, xoff, yoff, bgcolor, rects):
         canvas = self._canvas
