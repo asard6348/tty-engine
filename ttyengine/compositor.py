@@ -891,6 +891,11 @@ class Compositor:
             if not hits:
                 return
         planes = [plane for _, plane in layers]
+        restyle = (t._sprite is not None or bool(fr.spun)) and any(v is not None for v in (t._fg, t._bg, t._alpha, t._bgalpha))
+        if restyle:
+            t._stylecheck()
+            planes = [{spot: (char, t._styled(style)) for spot, (char, style) in plane.items()} for plane in planes]
+        styled = list(planes)
         if shaded and not t.billboard:
             flat = faced and not fr.spun and not t.rotation % 360 and t._flip is None
             pivot = fr.pivot if fr.spun else (t.parts()[1] if flat else None)
@@ -907,8 +912,8 @@ class Compositor:
                 elif flat and t._sprite is not None:
                     place = self.placer(sc, t, origin, offset, pivot, [], True)
                 if t._sprite is not None or fr.spun:
-                    planes[number] = self.shade(sc, t, plane, origin, place)
-        cells = [planes[number].get(spot) or layers[number][1][spot] for number, spot in found.keys]
+                    planes[number] = self.shade(sc, t, styled[number], origin, place)
+        cells = [planes[number].get(spot) or styled[number][spot] for number, spot in found.keys]
         if setup is None:
             buf.put(hits, cells)
             return

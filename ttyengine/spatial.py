@@ -1,3 +1,4 @@
+import itertools
 import math
 from array import array
 
@@ -653,7 +654,17 @@ def overlap(cam, objs, center, radius, ignore=(), where=None):
         half = [0.5, 0.5] + [min(step, 1) / 2 for step in fr.steps]
         rest = len(local) - len(low)
         best = None
-        for key in solid:
+        near = []
+        for i, value in enumerate(local):
+            if i < len(low):
+                reach = radius / unit[i] + half[i]
+                near.append(range(max(low[i], math.ceil((value - reach) / scale[i])),
+                                  min(high[i], math.floor((value + reach) / scale[i])) + 1))
+        total = 1
+        for span in near:
+            total *= len(span)
+        keys = [key for key in itertools.product(*near) if key in solid] if total < len(solid) else solid
+        for key in keys:
             total = 0.0
             for i, value in enumerate(local):
                 if i < len(key):

@@ -698,6 +698,7 @@ scene.camera.orbit((10, 0, 4), yaw=5, recenter=False)   # turn around a point th
 scene.camera.orbit(ship, distance=40)           # set the eye distance while orbiting
 scene.camera.lookfrom((0, 20, 60), ship)        # put the eye at a point, looking at a target
 scene.camera.aim(yaw=30, pitch=20)              # set absolute angles, with no roll unless given
+scene.camera.first_person(eye, yaw=90, pitch=0)  # look out from a point; positive yaw turns right
 scene.camera.move(right=1, up=0, forward=2)     # move along the view's own axes, in world units
 scene.camera.focal = ship                       # move the focus without turning
 right, up, forward = scene.camera.basis()
@@ -792,7 +793,7 @@ scene.camera.avoid(hero, distance=40)        # call each frame: pulls the eye in
 path = scene.pathfind(start, goal, ignore=[hero], ground=True)   # list of world cells, or None
 ```
 
-`ground=True` walks on solid cells and climbs one cell steps; without it the path may fly. `size=(w, h, d)` gives the mover's size in cells.
+`partial=True` returns the way to the closest reachable cell when the goal can't be reached. `ground=True` walks on solid cells and climbs one cell steps; without it the path may fly. `size=(w, h, d)` gives the mover's size in cells.
 
 **How projected scenes are drawn.** A sprite whose layers are at most one unit apart is a solid: only the faces next to an empty cell are drawn, faces turned away from the eye are skipped, and each screen cell takes the nearest face under its centre. Layers farther apart and plain text are flat sheets. Objects outside the view are skipped before any of this work, and geometry is cut at `lens.near`. The same step runs in the native core when it is available.
 

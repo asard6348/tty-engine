@@ -728,9 +728,9 @@ class Scene:
     def detach(self, child):
         return None if self._hierarchy is None else self._hierarchy.detach(child)
 
-    def pathfind(self, start, goal, ignore=(), ground=False, diagonal=True, size=(1, 1, 1), margin=4, limit=50000):
+    def pathfind(self, start, goal, ignore=(), ground=False, diagonal=True, size=(1, 1, 1), margin=4, limit=50000, partial=False):
         solid = _navigation.blocked(self.objs, ignore)
-        return _navigation.path(solid, start, goal, self.aspect or 0.5, ground, diagonal, size, margin, limit)
+        return _navigation.path(solid, start, goal, self.aspect or 0.5, ground, diagonal, size, margin, limit, partial)
 
     def projected(self):
         camera = self.camera

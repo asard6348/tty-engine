@@ -195,6 +195,17 @@ class Camera(obj):
         self._pin(point, [0.0] * cam.n)
         return near
 
+    def first_person(self, eye, yaw=0, pitch=0, distance=None):
+        if distance is None:
+            distance = self.lens.perspective or self.scene.view.height * 0.75
+        self.aim(yaw, -pitch)
+        self.lens.perspective = distance
+        cam = self.projector()
+        eye = list(eye) + list(cam.cam[len(eye):])
+        held = [0.0] * cam.n
+        held[2] = cam.f
+        self._pin(eye, held)
+
     def basis(self):
         cam = self.projector()
         found = []

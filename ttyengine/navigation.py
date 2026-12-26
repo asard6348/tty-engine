@@ -15,7 +15,7 @@ def blocked(objs, ignore):
     return found
 
 
-def path(solid, start, goal, aspect=0.5, ground=False, diagonal=True, size=(1, 1, 1), margin=4, limit=50000):
+def path(solid, start, goal, aspect=0.5, ground=False, diagonal=True, size=(1, 1, 1), margin=4, limit=50000, partial=False):
     start = tuple([int(v) for v in start[:3]])
     goal = tuple([int(v) for v in goal[:3]])
     every = list(solid) + [start, goal]
@@ -41,21 +41,28 @@ def path(solid, start, goal, aspect=0.5, ground=False, diagonal=True, size=(1, 1
     def guess(c):
         return math.sqrt(sum([((a - b) * s) ** 2 for a, b, s in zip(c, goal, scale)]))
 
-    if not free(goal):
+    if not partial and not free(goal):
         return None
     cost = {start: 0.0}
     came = {}
     queue = [(guess(start), 0.0, start)]
     visited = 0
+    best = (guess(start), start)
+
+    def trace(here):
+        found = [here]
+        while found[-1] in came:
+            found.append(came[found[-1]])
+        return found[::-1]
+
     while queue and visited < limit:
         _, spent, here = heapq.heappop(queue)
         if spent > cost[here]:
             continue
         if here == goal:
-            found = [here]
-            while found[-1] in came:
-                found.append(came[found[-1]])
-            return found[::-1]
+            return trace(here)
+        if partial:
+            best = min(best, (guess(here), here))
         visited += 1
         for move, length in moves:
             step = (here[0] + move[0], here[1] + move[1], here[2] + move[2])
@@ -69,4 +76,4 @@ def path(solid, start, goal, aspect=0.5, ground=False, diagonal=True, size=(1, 1
             cost[step] = total
             came[step] = here
             heapq.heappush(queue, (total + guess(step), total, step))
-    return None
+    return trace(best[1]) if partial else None

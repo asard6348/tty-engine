@@ -107,5 +107,30 @@ class ModelAndPathTests(unittest.TestCase):
         self.assertGreater(len(shown(sc)), 0)
 
 
+class ViewTests(unittest.TestCase):
+    def test_colors_apply_to_sprites_and_turned_text(self):
+        for kwargs in ({'sprite': Shapes.block((4, 4, 4), filled=True)}, {'text': 'AB', 'yrotation': 20}):
+            sc = make_scene()
+            sc.camera.lens.perspective = 30
+            sc.obj().create(x=0, y=0, fg='red', **kwargs)
+            sc.tick(True)
+            styles = {cell[1] for _, cell, _ in depths(sc).values()}
+            self.assertTrue(styles and all('38;2;205;49;49' in style for style in styles))
+
+    def test_first_person_puts_the_eye_and_turns_right(self):
+        sc = make_scene()
+        for yaw, ahead in ((0, (0, 0, -1)), (90, (2, 0, 0))):
+            sc.camera.first_person((3, 4, 5), yaw, 0, 20)
+            for found, wanted in zip(sc.camera.eye + sc.camera.basis()[2], (3, 4, 5) + ahead):
+                self.assertAlmostEqual(found, wanted)
+
+    def test_partial_path_stops_as_close_as_it_can(self):
+        sc = make_scene()
+        block(sc, (1, 2, 1), 10, 1)
+        self.assertIsNone(sc.pathfind((0, 0, 0), (10, 0, 0)))
+        route = sc.pathfind((0, 0, 0), (10, 0, 0), partial=True)
+        self.assertLessEqual(abs(route[-1][0] - 10) + abs(route[-1][2]), 2)
+
+
 if __name__ == '__main__':
     unittest.main()

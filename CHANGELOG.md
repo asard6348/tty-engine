@@ -5,6 +5,9 @@
 3D additions and fixes:
 
 Added:
+- `camera.first_person`, and `pathfind(partial=True)`.
+- Fixed `fg`, `bg`, `alpha` and `bgalpha` being ignored on sprites and turned text in projected scenes.
+- `scene.overlap` only tests the cells near the point.
 - 3D rigid bodies (`scene.space`), parent-child links (`scene.attach`), 3D sun and point lights with shadows (`scene.lighting`), OBJ models (`styler.model`), `camera.avoid` and `scene.pathfind`.
 - `camera.orbit`, `lookfrom`, `aim`, `move`, `focal`, `basis`, `eye`, `screen`, `ray` and `world`.
 - `lens.fov` and `lens.zoom`.
