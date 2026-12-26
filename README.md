@@ -430,6 +430,19 @@ Mouse state is also available directly: `inp.mouse` is the current position, `in
 
 `lockmouse('terminal')` or another name forces a method and raises `RuntimeError` if it is unavailable.
 
+`inp.setmouse(x, y)` moves the pointer to the cell `(x, y)`, the coordinates `inp.mouse` uses, and returns whether it could. With `win32`, `macos` and `x11` it moves at once; while the mouse is locked, it sets where the pointer is left on unlock. The pointer is moved relative to its last reported cell, so it needs a mouse report first and motion reporting to stay accurate, and it can be off where the terminal does not report its cell size in pixels (always on Windows).
+
+On Wayland it uses a virtual pointer through `/dev/uinput`, also while locked. Wayland does not tell where the terminal window is, so the pointer is moved while `update()` runs and corrected from the cells the terminal reports: `True` means the move has started. The first call takes about a second and needs the terminal to cover the middle of the screen. It needs write access to `/dev/uinput`:
+
+```sh
+sudo modprobe uinput
+sudo usermod -aG input "$USER"
+echo 'KERNEL=="uinput", GROUP="input", MODE="0660"' | sudo tee /etc/udev/rules.d/99-uinput.rules
+sudo udevadm control --reload-rules && sudo udevadm trigger
+```
+
+The `input` group also allows the `evdev` lock method. Log out and in after joining it. It does not work over SSH.
+
 ### Text input
 
 ```python

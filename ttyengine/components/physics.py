@@ -776,7 +776,7 @@ class physics(_change_callback, _lerpable, _keyed):
             rx, ry = round(p[0]), round(p[1])
         rx += dx
         ry += dy
-        key = (rx, ry, solid, held, self.hitbox, t._rev if turned and not self.hitbox else 0)
+        key = (rx, ry, base, solid, held, self.hitbox, t._rev if turned and not self.hitbox else 0)
         cache = self._slab_cache
         if cache is None or cache[0] != key:
             if turned and not self.hitbox:

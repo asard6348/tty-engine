@@ -17,6 +17,11 @@ _GRAB = 0x40044590
 _EV_KEY, _EV_REL = 1, 2
 _REL_X, _REL_Y, _REL_WHEEL = 0, 1, 8
 _BUTTONS = {0x110: 0, 0x112: 1, 0x111: 2}
+_UINPUT = ('/dev/uinput', '/dev/input/uinput', '/dev/misc/uinput')
+_SET_EVBIT, _SET_KEYBIT, _SET_ABSBIT = 0x40045564, 0x40045565, 0x40045567
+_DEV_SETUP, _ABS_SETUP, _DEV_CREATE, _DEV_DESTROY = 0x405C5503, 0x401C5504, 0x5501, 0x5502
+_EV_SYN, _EV_ABS = 0, 3
+RANGE = 65536
 
 
 def cellsize():
@@ -293,6 +298,141 @@ def _available():
     return ['x11', 'evdev', 'terminal']
 
 
+def warper():
+    for name in _available():
+        if name in ('win32', 'macos', 'x11'):
+            try:
+                return _DRIVERS[name]()
+            except (OSError, AttributeError, ValueError):
+                pass
+    return None
+
+
+class _Pointer:
+    def __init__(self):
+        for path in _UINPUT:
+            try:
+                self.fd = os.open(path, os.O_WRONLY)
+                break
+            except OSError:
+                pass
+        else:
+            raise OSError('uinput is not writable')
+        try:
+            fcntl.ioctl(self.fd, _SET_EVBIT, _EV_KEY)
+            fcntl.ioctl(self.fd, _SET_EVBIT, _EV_ABS)
+            fcntl.ioctl(self.fd, _SET_KEYBIT, 0x110)
+            for axis in (0, 1):
+                fcntl.ioctl(self.fd, _SET_ABSBIT, axis)
+                fcntl.ioctl(self.fd, _ABS_SETUP, struct.pack('H2x6i', axis, 0, 0, RANGE - 1, 0, 0, 0))
+            fcntl.ioctl(self.fd, _DEV_SETUP, struct.pack('HHHH80sI', 0x03, 0x1234, 0x5679, 1, b'ttyengine pointer', 0))
+            fcntl.ioctl(self.fd, _DEV_CREATE)
+        except OSError:
+            os.close(self.fd)
+            raise
+        self.last = None
+
+    def emit(self, events):
+        os.write(self.fd, b''.join([struct.pack(_EVENT, 0, 0, *event) for event in events]))
+
+    def move(self, x, y):
+        if (x, y) == self.last:
+            self.emit([(_EV_ABS, 0, x + 1 if x < RANGE - 1 else x - 1), (_EV_SYN, 0, 0)])
+        self.emit([(_EV_ABS, 0, x), (_EV_ABS, 1, y), (_EV_SYN, 0, 0)])
+        self.last = (x, y)
+
+    def close(self):
+        if self.fd is not None:
+            try:
+                fcntl.ioctl(self.fd, _DEV_DESTROY)
+            except OSError:
+                pass
+            os.close(self.fd)
+            self.fd = None
+
+
+class Seek:
+    PROBE = (6000, 9000)
+    SETTLE, TIMEOUT, CREATED, TRIES = 0.08, 0.4, 0.5, 5
+
+    def __init__(self, device):
+        self.device = device
+        self.ready = time.monotonic() + self.CREATED
+        self.origin = self.size = self.target = self.phase = None
+
+    def start(self, target):
+        self.target, self.phase, self.tries = target, 'begin', 0
+
+    def move(self, point, now, reports):
+        self.at = tuple([min(max(int(v), 0), RANGE - 1) for v in point])
+        self.device.move(*self.at)
+        self.moved, self.seen = now, reports
+
+    def aim(self, now, reports):
+        self.phase = 'aim'
+        self.move([self.origin[i] + (self.target[i] + 0.5) * self.size[i] for i in (0, 1)], now, reports)
+
+    def learn(self, position):
+        self.origin = [self.at[i] - (position[i] + 0.5) * self.size[i] for i in (0, 1)]
+
+    def finish(self, found):
+        self.phase = None
+        return found
+
+    def step(self, position, reports, now):
+        middle = (RANGE // 2, RANGE // 2)
+        if self.phase == 'begin':
+            if now < self.ready:
+                return None
+            if self.origin is None:
+                self.device.move(0, 0)
+                self.phase = 'first'
+                self.move(middle, now, reports)
+            else:
+                self.aim(now, reports)
+            return None
+        waited = now - self.moved
+        if waited < self.SETTLE:
+            return None
+        if reports == self.seen:
+            if waited < self.TIMEOUT:
+                return None
+            return self.finish(self.phase == 'aim')
+        if self.phase == 'first':
+            self.first = position
+            self.phase = 'second'
+            self.move([middle[i] + self.PROBE[i] for i in (0, 1)], now, reports)
+        elif self.phase == 'second':
+            cells = [position[i] - self.first[i] for i in (0, 1)]
+            if cells[0] <= 0 or cells[1] <= 0:
+                return self.finish(False)
+            self.size = [self.PROBE[i] / cells[i] for i in (0, 1)]
+            self.learn(position)
+            self.aim(now, reports)
+        else:
+            if tuple(position) == self.target:
+                return self.finish(True)
+            self.tries += 1
+            if self.tries >= self.TRIES:
+                return self.finish(False)
+            self.learn(position)
+            self.aim(now, reports)
+        return None
+
+
+def seeker():
+    if not _LINUX or _remote() or not os.environ.get('WAYLAND_DISPLAY'):
+        return None
+    try:
+        return Seek(_Pointer())
+    except (OSError, ValueError):
+        return None
+
+
+def shift(point, cells, size):
+    return point[0] + round(cells[0] * size[0]), point[1] + round(cells[1] * size[1])
+
+
 class MouseLock:
     def __init__(self, backend=None):
         if backend is not None and backend not in BACKENDS:
@@ -317,6 +457,13 @@ class MouseLock:
         self.moved = False
         self.clock = time.monotonic()
         self.cell = cellsize()
+
+    def move(self, cells):
+        origin = getattr(self.driver, 'origin', None)
+        if origin is None:
+            return False
+        self.driver.origin = shift(origin, cells, self.cell)
+        return True
 
     def suspend(self):
         if self.active:

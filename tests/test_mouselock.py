@@ -1,6 +1,7 @@
 import os
 import struct
 import unittest
+from unittest import mock
 
 from ttyengine import mouselock
 from ttyengine.input_handler import inp
@@ -28,6 +29,42 @@ class MouseLockTest(unittest.TestCase):
         self.assertEqual(self.inp.mousedelta(), (0.0, 0.0))
         self.inp.unlockmouse()
         self.assertIsNone(self.inp.mouselocked)
+
+    def test_setmouse_moves_relative_to_the_reported_cell(self):
+        moved = []
+        fake = type('Fake', (), {'get': lambda s: (500, 300), 'set': lambda s, x, y: moved.append((x, y)),
+                                 'close': lambda s: None})
+        self.assertFalse(self.inp.setmouse(3, 3))
+        self.feed('\x1b[<35;11;6M')
+        with mock.patch.object(mouselock, 'warper', fake), mock.patch.object(mouselock, 'cellsize', lambda: (10, 20)):
+            self.assertTrue(self.inp.setmouse(13, 4))
+        self.assertEqual(moved, [(530, 280)])
+        self.assertEqual(self.inp.mouse, (13, 4))
+
+    def test_setmouse_needs_a_pointer_it_can_move(self):
+        self.feed('\x1b[<35;11;6M')
+        self.inp.lockmouse('terminal')
+        with mock.patch.object(mouselock, 'seeker', lambda: None):
+            self.assertFalse(self.inp.setmouse(1, 1))
+
+    def test_seek_finds_a_cell_by_watching_the_reports(self):
+        state = {'cell': None, 'reports': 0}
+
+        def move(x, y):
+            cell = ((x - 9000) // 410, (y - 6000) // 1500)
+            if 0 <= cell[0] < 100 and 0 <= cell[1] < 30 and cell != state['cell']:
+                state['cell'], state['reports'] = cell, state['reports'] + 1
+
+        seek = mouselock.Seek(type('Device', (), {'move': staticmethod(move)}))
+        for target in ((3, 2), (90, 27), (50, 15)):
+            seek.start(target)
+            found = None
+            for tick in range(1, 100):
+                found = seek.step(state['cell'], state['reports'], seek.ready + tick * 0.1)
+                if found is not None:
+                    break
+            self.assertTrue(found)
+            self.assertEqual(state['cell'], target)
 
     def test_unknown_backend(self):
         with self.assertRaises(ValueError):

@@ -99,5 +99,22 @@ class ControlTests(unittest.TestCase):
         self.assertEqual(set(shown(sc)), set(before))
 
 
+class SolidAxisTests(unittest.TestCase):
+    def test_pressing_into_a_wall_along_z_does_not_shift_sideways(self):
+        sc = make_scene()
+        sc.physics.solidaxes = ('z',)
+        sc.physics.gravity = (0, 0, 0)
+        wall = sc.obj().create(None, -6, 7, z=-2, sprite=Styler.sprite(['\n'.join(['#' * 12] * 7)] * 3))
+        wall.add('physics', dynamic=False)
+        body = sc.obj().create(None, 4, 2, z=-6, sprite=Styler.sprite(['###']))
+        mover = body.add('physics', mass=1, bounciness=0, friction=0, slope=False)
+        for _ in range(60):
+            mover.xvel, mover.yvel, mover.zvel = 0, 0, 0.07
+            sc.tick()
+            self.assertEqual(body.transform.x, 4)
+            self.assertLessEqual(body.transform.z, -3)
+        self.assertGreater(body.transform.z, -3.1)
+
+
 if __name__ == '__main__':
     unittest.main()

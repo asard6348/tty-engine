@@ -1,4 +1,4 @@
-import sys, re, os, threading, time, inspect, atexit, codecs, weakref, struct, signal
+import sys, re, os, threading, time, inspect, atexit, codecs, weakref, struct, signal, shutil
 from collections import defaultdict, deque
 
 try:
@@ -752,6 +752,9 @@ class inp():
         self._mouse_cbs   = []
         self._mouse_reports = 0
         self._lock        = None
+        self._lock_home   = None
+        self._seek        = None
+        self._seek_kept   = True
         self._motion_kept = False
         self._moved       = [0.0, 0.0]
         self._text_cbs    = []
@@ -1419,6 +1422,8 @@ class inp():
         self._buf += self._read_raw()
         self._parse_input(now)
         typing = self._captured() or typing
+        if self._seek and self._seek.phase:
+            self._poll_seek(now)
         if self._lock:
             self._poll_lock()
         if self._interrupt:
@@ -1631,6 +1636,7 @@ class inp():
     def lockmouse(self, backend=None):
         if self._lock is None:
             self._lock = mouselock.MouseLock(backend)
+            self._lock_home = self.mouse if self._mouse_seen else None
             self._moved = [0.0, 0.0]
             if self._term:
                 self._motion_kept = self.track_motion or getattr(self._term, '_modes', {}).get(1003) == 1
@@ -1643,7 +1649,9 @@ class inp():
             return
         lock.close()
         self._mouse_last = None
-        if self._term and not self._motion_kept:
+        if self._seek and self._seek.phase:
+            self._seek_kept = self._motion_kept
+        elif self._term and not self._motion_kept:
             self._write(ansi.mode(1003, False))
             self._enable_mouse()
 
@@ -1667,6 +1675,51 @@ class inp():
             else:
                 self._mouse_held.discard(data)
             self._fire_mouse(kind, self._mouse_x, self._mouse_y, data)
+
+    def setmouse(self, x, y):
+        x, y = int(x), int(y)
+        if self._lock and getattr(self._lock.driver, 'origin', None) is not None:
+            home = self._lock_home
+            if home is None or not self._lock.move((x - home[0], y - home[1])):
+                return False
+            self._lock_home = (x, y)
+        else:
+            driver = None if self._lock else mouselock.warper()
+            if driver is None:
+                return self._startseek(x, y)
+            try:
+                if not self._mouse_seen:
+                    return False
+                cells = (x - self._mouse_x, y - self._mouse_y)
+                driver.set(*mouselock.shift(driver.get(), cells, mouselock.cellsize()))
+            finally:
+                driver.close()
+        self._mouse_x, self._mouse_y = x, y
+        self._mouse_last = None
+        return True
+
+    def _startseek(self, x, y):
+        size = shutil.get_terminal_size()
+        if not (0 <= x < size.columns and 0 <= y < size.lines):
+            return False
+        if self._seek is None:
+            self._seek = mouselock.seeker()
+        if self._seek is None:
+            return False
+        if self._term and not self._seek.phase:
+            self._seek_kept = bool(self._lock) or self.track_motion or getattr(self._term, '_modes', {}).get(1003) == 1
+            self._write(ansi.mode(1003, True))
+        self._seek.start((x, y))
+        return True
+
+    def _poll_seek(self, now):
+        done = self._seek.step(self.mouse, self._mouse_reports, now)
+        self._mouse_last = None
+        if self._lock:
+            self._lock.seen, self._lock.moved = None, False
+        if done is not None and not self._seek_kept and not self._lock:
+            self._write(ansi.mode(1003, False))
+            self._enable_mouse()
 
     def mousedelta(self):
         if self._lock:
@@ -1716,6 +1769,9 @@ class inp():
             return
         self._cleaned = True
         self.unlockmouse()
+        if self._seek:
+            self._seek.device.close()
+            self._seek = None
         if self._term:
             if self._text_cbs:
                 self._write(ansi.mode(2004, False))
