@@ -4,10 +4,18 @@
 
 3D additions and fixes:
 
+- `slope` and `friction` work on every axis in `scene.physics.solidaxes`, and `joint` holds linked objects together on those axes.
+- `pathfind` searches every axis of the scene.
+- `where=` in `scene.raycast`, `pick`, `overlap`, `pathfind` and `camera.avoid` takes the same rules as `affect` (object, list, function or condition name).
+- New `transform.volume.place` and `pathfind(center=True)`.
+- Fixed: the `light` component now reaches billboard sprites.
+- Fixed: `camera.move` travelled half as far along `x` as along `z`, so its speed depended on where the camera faced.
+- Fixed: `pathfind` let movers larger than one cell cut wall corners, and fractional or negative points were truncated towards zero.
+- Fixed: `transform.turns = {}`, `turn('x', 'y', ...)` and `camera.aim` could not reset a `z` rotation stored in `turns`.
+
 Added:
 - Camera controls: `camera.first_person`, `orbit`, `lookfrom`, `aim`, `move`, `avoid`, `focal`, `basis`, `eye`, `screen`, `ray` and `world`, plus `lens.fov` and `lens.zoom`.
-- `scene.raycast`, `pick`, `overlap`, `slide` and `pathfind`.
-- 3D rigid bodies (`scene.space`), parent-child links (`scene.attach`), and 3D sun and point lights with shadows (`scene.lighting`).
+- `scene.raycast`, `pick`, `overlap` and `pathfind`.
 - OBJ models (`styler.model`), `billboard=True` objects, and `fixed=True` objects for head-up displays.
 - `inp.mousedelta` for mouse look.
 - `pen.down`, `pen.move` and `pen.cut` take points with three or more values.

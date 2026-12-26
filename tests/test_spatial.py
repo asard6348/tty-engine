@@ -70,7 +70,7 @@ class OrbitTests(unittest.TestCase):
         before = sc.camera.transform.pos
         sc.camera.move(forward=2)
         after = sc.camera.transform.pos
-        close(self, [(b - a) for a, b in zip(before, after)], [2 * forward[0] * sc.aspect, 2 * forward[1], 2 * forward[2]])
+        close(self, [(b - a) for a, b in zip(before, after)], [2 * forward[0], 2 * forward[1], 2 * forward[2]])
 
     def test_fov_and_zoom(self):
         sc, cube = cube_scene()

@@ -182,13 +182,13 @@ class Camera(obj):
         self.lens.perspective = math.hypot(flat, dy)
         self._pin(target, [0.0] * self.scene._axes.n)
 
-    def avoid(self, target, distance, margin=1.0, ignore=(), zoom=1.0):
+    def avoid(self, target, distance, margin=1.0, ignore=(), zoom=1.0, where=None):
         point = self._spot(target)
         cam = self.projector()
         point = point + list(cam.cam[len(point):])
         back = self.basis()[2]
         skip = list(ignore) + ([target] if hasattr(target, 'transform') else [])
-        hit = _spatial.raycast(cam, self.scene.objs, point, [-v for v in back], None, distance + margin, skip, None, False)
+        hit = _spatial.raycast(cam, self.scene.objs, point, [-v for v in back], None, distance + margin, skip, where, False)
         near = distance if hit is None else max(1.0, min(distance, hit.distance - margin))
         self.lens.perspective = near
         self.lens.zoom = zoom * distance / near
@@ -217,12 +217,9 @@ class Camera(obj):
 
     def move(self, right=0, up=0, forward=0):
         x, y, z = self.basis()
-        aspect = self.scene.aspect or 0.5
         pos = list(self.transform.pos)
         for k in range(len(pos)):
             step = right * x[k] + up * y[k] + forward * z[k]
-            if k == 0:
-                step *= aspect
             if step:
                 pos[k] += step
         self.transform.pos = pos

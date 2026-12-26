@@ -1,4 +1,5 @@
 import math, collections.abc
+from .. import axes as _ax
 from .shared import _argslen, _wrap
 from .inherit import _keyed, _lerpable
 from .transform import transform
@@ -242,6 +243,37 @@ class _edge():
         self.engaged = False
         self.pose = None
         self._collide = None
+        self.depth = [b - a for a, b in zip(origin.t._p[2:], follower.t._p[2:])]
+
+    def hold(self, solid):
+        o, f = self.origin, self.follower
+        if o.movable and f.movable:
+            total = o.mass + f.mass
+            wc, wp = o.mass / total, f.mass / total
+        elif f.movable:
+            wc, wp = 1.0, 0.0
+        elif o.movable:
+            wc, wp = 0.0, 1.0
+        else:
+            return
+        k = min(1.0, 1.0 / f.elasticity)
+        found = []
+        for comp in (f, o):
+            p = getattr(comp.obj, 'physics', None)
+            found.append(p if p is not None and p.dynamic else None)
+        for i in solid:
+            name = _ax.NAMES[i]
+            miss = f.t._p[i] - o.t._p[i] - (self.depth[i - 2] if i - 2 < len(self.depth) else 0)
+            speeds = [getattr(p, name + 'vel') / p.mass if p is not None else 0.0 for p in found]
+            rel = speeds[0] - speeds[1]
+            for p, speed, share in zip(found, speeds, (-wc, wp)):
+                if p is not None and share and rel:
+                    setattr(p, name + 'vel', (speed + rel * share * k) * p.mass)
+            if abs(miss) > 1e-9:
+                if wc:
+                    f.t[name] -= miss * wc * k
+                if wp:
+                    o.t[name] += miss * wp * k
 
     def other(self, comp):
         return self.follower if comp is self.origin else self.origin
@@ -1239,6 +1271,11 @@ class joint(_lerpable, _keyed):
                         edge.pull(0.0, 0.0)
                     f._orient(edge)
                     edge.rotate()
+        solid = self.scene.physics._solidaxes
+        if solid:
+            for edge in owned:
+                if edge.alive:
+                    edge.hold(solid)
         tick = self.scene._ticks
         if self._stamp != tick and any(e.alive and not e.physical for e in owned):
             self._settle(motor=True, stamp=tick)

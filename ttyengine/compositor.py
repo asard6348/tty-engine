@@ -832,7 +832,7 @@ class Compositor:
     @staticmethod
     def signature(sc, tfs, env, view):
         return (env, view, sc.camera.transform.rotation, tuple(sorted(sc.camera.transform._turns.items())), sc.camera.lens.perspective, sc.camera.lens.zoom, tuple(sc.camera.transform._p[2:]), sc.aspect,
-                sc.camera.lens.far, sc.camera.lens.near, sc.fog.distance, sc.fog.start, sc.fog.color, sc._lighting.state() if sc._lighting is not None else (),
+                sc.camera.lens.far, sc.camera.lens.near, sc.fog.distance, sc.fog.start, sc.fog.color,
                 tuple([(t, t._rev, tuple(t._p)) for t in tfs if t.projected]))
 
     def raster(self, sc, tfs, view, bg):
@@ -842,26 +842,24 @@ class Compositor:
         buf = _projection.depthbuffer(cam)
         shaded = bool(sc.lights) or sc.ambient < 1
         faced = any(l.on and l.faces for l in sc.lights)
-        lighting = sc._lighting
-        setup = lighting.prepare(cam, tfs) if lighting is not None and lighting.lights else None
         for t in sorted(tfs, key=lambda t: t.z):
             if not t.projected or not t.show:
                 continue
-            self.drawn(sc, t, cam, buf, shaded, faced, setup)
+            self.drawn(sc, t, cam, buf, shaded, faced)
         found = buf.text(_fog.fader(sc) if cam.fog else None)
         if not found:
             return []
         grid = self.parse(sc, found, False)
         return [(view[0], view[1], grid)]
 
-    def drawn(self, sc, t, cam, buf, shaded, faced=False, setup=None):
+    def drawn(self, sc, t, cam, buf, shaded, faced=False):
         fr = _spatial.frame(cam, t)
         if not fr.layers:
             return
         step = fr.steps[0] if fr.steps else 1
         axis = fr.axes[0] if fr.axes else None
         if len(fr.axes) < 2:
-            self.meshed(sc, t, cam, buf, fr, fr.layers, axis, step, fr.base, shaded, faced, setup)
+            self.meshed(sc, t, cam, buf, fr, fr.layers, axis, step, fr.base, shaded, faced)
             return
         groups = {}
         for offset, plane in fr.layers:
@@ -871,32 +869,30 @@ class Compositor:
             base = list(fr.base)
             for value, vec in zip(rest, fr.q[1:]):
                 base = [b + value * v for b, v in zip(base, vec)]
-            self.meshed(sc, t, cam, buf, fr, layers, axis, step, base, shaded, faced, setup)
+            self.meshed(sc, t, cam, buf, fr, layers, axis, step, base, shaded, faced)
 
-    def meshed(self, sc, t, cam, buf, fr, layers, axis, step, base, shaded, faced, setup=None):
+    def meshed(self, sc, t, cam, buf, fr, layers, axis, step, base, shaded, faced):
         found = _spatial.mesh(layers, axis, step)
         held = fr.base
         fr.base = base
         try:
             if not _spatial.visible(cam, fr, found):
                 return
-            faces = _spatial.quads(cam, fr, found) if setup is None else None
+            faces = _spatial.quads(cam, fr, found)
         finally:
             fr.base = held
         native = self.native and getattr(_nat, 'raster_voxels', None)
         draw = native or _spatial.raster
-        hits = None
-        if setup is None:
-            hits = draw(faces, cam.cx, cam.cy, cam.a, cam.zoom, cam.f, cam.near, cam.far, cam.view)
-            if not hits:
-                return
+        hits = draw(faces, cam.cx, cam.cy, cam.a, cam.zoom, cam.f, cam.near, cam.far, cam.view)
+        if not hits:
+            return
         planes = [plane for _, plane in layers]
         restyle = (t._sprite is not None or bool(fr.spun)) and any(v is not None for v in (t._fg, t._bg, t._alpha, t._bgalpha))
         if restyle:
             t._stylecheck()
             planes = [{spot: (char, t._styled(style)) for spot, (char, style) in plane.items()} for plane in planes]
         styled = list(planes)
-        if shaded and not t.billboard:
+        if shaded:
             flat = faced and not fr.spun and not t.rotation % 360 and t._flip is None
             pivot = fr.pivot if fr.spun else (t.parts()[1] if flat else None)
             for number, (offset, plane) in enumerate(layers):
@@ -914,14 +910,7 @@ class Compositor:
                 if t._sprite is not None or fr.spun:
                     planes[number] = self.shade(sc, t, styled[number], origin, place)
         cells = [planes[number].get(spot) or styled[number][spot] for number, spot in found.keys]
-        if setup is None:
-            buf.put(hits, cells)
-            return
-        fr.base = base
-        try:
-            sc.lighting.draw(cam, fr, found, setup, draw, cells, buf, t.billboard)
-        finally:
-            fr.base = held
+        buf.put(hits, cells)
 
     @staticmethod
     def placer(sc, t, origin, offset, pivot, spun, faced):

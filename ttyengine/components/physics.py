@@ -10,7 +10,7 @@ from .. import purity as _purity
 from ..exact import Dec as _Dec
 from .. import axes as _ax
 from ..projection import spin
-from .shared import _RELIEF, _argslen, _closure_refs, _contact_normal_cells, _contact_point_cells, _impure, _mtv_cells, _offsets, _spread
+from .shared import _RELIEF, _argslen, _closure_refs, _contact_normal_cells, _contact_point_cells, _impure, _mtv_cells, _offsets, _spread, _rows_of
 from .inherit import _change_callback, _keyed, _lerpable
 from .transform import transform
 
@@ -889,33 +889,110 @@ class physics(_change_callback, _lerpable, _keyed):
                 for obj2 in hit:
                     p2 = getattr(obj2, 'physics', None)
                     if p2 is not None:
-                        self._rebound(i, c, p2)
+                        self._deflect(p2, self._normal_nd(p2, i, c))
                 return
             ch -= step
 
-    def _rebound(self, i, c, other):
-        k = i - 2
-        ma = self.mass
-        ua = self._ev[k] / ma
-        if other.dynamic and k < len(other._ev):
-            mb = other.mass
-            ub = other._ev[k] / mb
-            invb = 1.0 / mb
-        else:
-            ub = 0.0
-            invb = 0.0
-        vn = (ua - ub) * c
-        if vn <= 0:
-            return
+    def _occupied(self):
+        return {(x, y) + tuple([int(math.floor(v + 0.5)) for v in at]) for at, pixels in self._slabs() for x, y in pixels}
+
+    def _normal_nd(self, other, axis, c):
+        axes = (0, 1) + self.scene.physics._solidaxes
+        k = axes.index(axis)
+        normal = [0.0] * len(axes)
+        normal[k] = float(-c)
+        if not (self.slope and other.slope):
+            return normal
+        mine = self._occupied()
+        theirs = other._occupied()
+        if not mine or not theirs:
+            return normal
+        spans = [(min(values), max(values)) for values in zip(*mine)]
+        for j in range(len(axes)):
+            if j == k:
+                continue
+            u, v = min(j, k), max(j, k)
+            if u == 1:
+                u, v = v, u
+            rest = [m for m in range(len(axes)) if m != u and m != v]
+
+            def flat(cells):
+                return {(cell[u], cell[v]) for cell in cells if all([spans[m][0] <= cell[m] <= spans[m][1] for m in rest])}
+
+            a = flat(mine)
+            b = flat(theirs)
+            step = (c, 0) if k == u else (0, c)
+            hit = {(x + step[0], y + step[1]) for x, y in a} & b
+            if not hit:
+                continue
+            nx, ny = -step[0], -step[1]
+            centre = (sum([x for x, _ in a]) / len(a), sum([y for _, y in a]) / len(a))
+            point = _contact_point_cells(hit, nx, ny, centre)
+            found = _contact_normal_cells(_rows_of(a), _rows_of(b), point, nx, ny, True, True,
+                                          self.t.aspect if u == 0 else 1.0)
+            along, across = found if k == u else (found[1], found[0])
+            if along * -c > 0.25 and abs(across) > 0.1:
+                normal[j] = across / abs(along)
+        size = math.sqrt(sum([value * value for value in normal]))
+        return [value / size for value in normal]
+
+    def _speeds(self):
+        mass = self.mass
+        found = [float(self.xvel) / mass * self.t.aspect, float(self.yvel) / mass]
+        found.extend([float(self._ev[i - 2]) / mass for i in self.scene.physics._solidaxes])
+        return found
+
+    def _setspeeds(self, speeds):
+        mass = self.mass
+        self.xvel = speeds[0] / self.t.aspect * mass
+        self.yvel = speeds[1] * mass
+        for i, value in zip(self.scene.physics._solidaxes, speeds[2:]):
+            setattr(self, _ax.NAMES[i] + 'vel', value * mass)
+
+    def _deflect(self, other, normal):
+        inva = 1.0 / self.mass
+        invb = 1.0 / other.mass if other.dynamic else 0.0
+        va = self._speeds()
+        vb = other._speeds() if invb else [0.0] * len(va)
+        rel = [a - b for a, b in zip(va, vb)]
+        vn = sum([a * b for a, b in zip(rel, normal)])
+        if vn >= 0:
+            return False
         e = max(self.bounciness, other.bounciness)
         limits = [v for v in (self.bouncethreshold, other.bouncethreshold) if v is not None]
-        if vn < (min(limits) if limits else self.scene.physics.bouncethreshold):
+        if -vn < (min(limits) if limits else self.scene.physics.bouncethreshold):
             e = 0.0
-        j = (1 + e) * vn / (1.0 / ma + invb)
-        name = _ax.NAMES[i] + 'vel'
-        setattr(self, name, (ua - j / ma * c) * ma)
+        j = -(1 + e) * vn / (inva + invb)
+        push = [j * n for n in normal]
+        mu = max(self.friction, other.friction)
+        if mu:
+            slip = [a - vn * n for a, n in zip(rel, normal)]
+            size = math.sqrt(sum([v * v for v in slip]))
+            if size:
+                jt = min(mu * j, size / (inva + invb))
+                push = [p - jt * v / size for p, v in zip(push, slip)]
+        self._setspeeds([v + p * inva for v, p in zip(va, push)])
         if invb:
-            setattr(other, name, (ub + j * invb * c) * mb)
+            other._setspeeds([v - p * invb for v, p in zip(vb, push)])
+        return True
+
+    def _grip(self, other, change):
+        mu = max(self.friction, other.friction)
+        if not mu or not change:
+            return
+        inva = 1.0 / self.mass
+        invb = 1.0 / other.mass if other.dynamic else 0.0
+        va = self._speeds()
+        vb = other._speeds() if invb else [0.0] * len(va)
+        slip = [a - b for a, b in zip(va[2:], vb[2:])]
+        size = math.sqrt(sum([v * v for v in slip]))
+        if not size:
+            return
+        share = inva / (inva + invb)
+        cut = min(mu * change / share, size) / size
+        self._setspeeds(va[:2] + [a - v * cut * share for a, v in zip(va[2:], slip)])
+        if invb:
+            other._setspeeds(vb[:2] + [b + v * cut * (1 - share) for b, v in zip(vb[2:], slip)])
 
     def collides(self, objs, x=None, y=None, text=None, full=False):
         if text is None:
@@ -1762,10 +1839,19 @@ class physics(_change_callback, _lerpable, _keyed):
                     for obj2, obj2p, intersection in physical:
                         if getattr(obj2, 'physics', None) is not obj2p:
                             continue
+                        solid = self.scene.physics._solidaxes
+                        if solid:
+                            normal = self._normal_nd(obj2p, ia, c)
+                            if any(normal[2:]):
+                                self._deflect(obj2p, normal)
+                                continue
+                            before = self._speeds()[ia]
                         group = self.cluster(obj2p, d[0], d[1]) if obj2p.dynamic else None
                         point = self._contact_point(intersection, -d[0], -d[1])
                         cn = self._contact_normal(obj2p, point, -d[0], -d[1], True)
                         self._solve(obj2p, group, point, cn[0], cn[1])
+                        if solid:
+                            self._grip(obj2p, abs(self._speeds()[ia] - before))
                     break
 
                 self.t[a] += c * step

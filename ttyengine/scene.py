@@ -7,10 +7,7 @@ from . import ansi
 from . import axes as _ax
 from . import sprite as _sprite
 from . import spatial as _spatial
-from . import hierarchy as _hierarchy
-from . import lighting as _lighting
 from . import navigation as _navigation
-from . import rigid as _rigid
 from . import region as _regions
 from . import components as _components
 from .ascii_styler import Styler
@@ -442,9 +439,6 @@ class Scene:
         self._view = View(self, 120, 30)
         self._last = None
         self._physics = Physics(self)
-        self._space = None
-        self._hierarchy = None
-        self._lighting = None
         self._fog = Fog(self)
         self._broad = Broadphase(self)
         self.aspect = 0.5
@@ -621,10 +615,6 @@ class Scene:
                     if lgt is not None:
                         lgt.step()
                 break
-        if self._space is not None:
-            self._space.step(1, physics)
-        if self._hierarchy is not None:
-            self._hierarchy.step()
         if dbg is not None:
             dbg.endframe()
 
@@ -709,34 +699,12 @@ class Scene:
                 if com is not None:
                     com._fit(n)
 
-    @property
-    def space(self):
-        if self._space is None:
-            self._space = _rigid.Space(self)
-        return self._space
-
-    @property
-    def lighting(self):
-        if self._lighting is None:
-            self._lighting = _lighting.Lighting(self)
-        return self._lighting
-
-    def attach(self, child, parent, rotate=True):
-        if self._hierarchy is None:
-            self._hierarchy = _hierarchy.Hierarchy(self)
-        return self._hierarchy.attach(child, parent, rotate)
-
-    def detach(self, child):
-        return None if self._hierarchy is None else self._hierarchy.detach(child)
-
-    def pathfind(self, start, goal, ignore=(), ground=False, diagonal=True, size=(1, 1, 1), margin=4, limit=50000, partial=False, flat=False):
-        solid = _navigation.blocked(self.objs, ignore)
-        return _navigation.path(solid, start, goal, self.aspect or 0.5, ground, diagonal, size, margin, limit, partial, flat)
+    def pathfind(self, start, goal, ignore=(), ground=False, diagonal=True, size=(), margin=4, limit=50000, partial=False, flat=False, where=None, center=False):
+        solid = _navigation.blocked(self.objs, ignore, where)
+        return _navigation.path(solid, start, goal, self.aspect or 0.5, ground, diagonal, size, margin, limit, partial, flat, center, self._axes.n)
 
     def projected(self):
         camera = self.camera
-        if self._lighting is not None and self._lighting.lights:
-            return True
         if camera.lens._perspective or camera.lens._far or camera.lens._zoom != 1.0 or camera.transform._turns or self.fog._distance:
             return True
         spun = self._spun
@@ -752,9 +720,6 @@ class Scene:
 
     def overlap(self, center, radius, ignore=(), where=None):
         return _spatial.overlap(self.camera.projector(), self.objs, center, radius, ignore, where)
-
-    def slide(self, point, delta, radius=0.5, ignore=(), where=None):
-        return _spatial.slide(self.camera.projector(), self.objs, point, delta, radius, ignore, where)
 
     def iround(self, x):
         return int((x + 0.5) // 1)

@@ -5,7 +5,7 @@ from .. import axes as _ax
 from .shared import _wrap, _ALPHAS, _BGCODE, _FGCODE, _rebake, _unbake
 from .inherit import _keyed, _lerpable
 from .transform import transform, _SHADOW_VERSION, _LIGHT_REV
-from .force import _matches
+from ..rules import _matches
 
 _STYLES = {}
 

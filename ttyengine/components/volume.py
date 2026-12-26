@@ -215,6 +215,13 @@ class Volume:
             half.append((high - low + steps.get(k, 1)) / 2)
         return tuple(centre), tuple(half)
 
+    def place(self, point, align=()):
+        centre, half = self.extent()
+        pos = list(self.t.pos)
+        for k, value in enumerate(point):
+            pos[k] += value - centre[k] - (align[k] if k < len(align) else 0) * half[k]
+        self.t.pos = pos
+
     def size(self):
         held = self._held()
         n = len(self.t._p)

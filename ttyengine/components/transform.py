@@ -298,9 +298,12 @@ class transform(_change_callback, _lerpable, _keyed):
             first, second = key.split(',')
             want[(_ax.NAMES.index(first), _ax.NAMES.index(second))] = angle
         for plane in [k for k in self._turns if k not in want]:
-            self.turn(plane[0], plane[1], 0)
+            self._turn(plane, 0, _orient.label(plane))
         for plane, angle in want.items():
-            self.turn(plane[0], plane[1], angle)
+            if plane in self._turns:
+                self._turn(plane, angle, _orient.label(plane))
+            else:
+                self.turn(plane[0], plane[1], angle)
 
     def turn(self, a, b, value=None):
         i = _ax.NAMES.index(a) if isinstance(a, str) else a
@@ -309,7 +312,9 @@ class transform(_change_callback, _lerpable, _keyed):
             raise ValueError('a rotation needs two different axes of the scene')
         if (i, j) == (0, 1):
             if value is None:
-                return self.rotation
+                held = self._turns.get((0, 1))
+                return self.rotation if held is None else (self.rotation + self._zsign * held) % 360.0
+            self._turn((0, 1), 0, _orient.label((0, 1)))
             self.rotation = value
             return None
         if value is None:
