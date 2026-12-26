@@ -1,4 +1,4 @@
-import ctypes, glob, os, shutil, struct, sys, time
+import ctypes, glob, os, shutil, struct, sys, threading, time
 
 _WINDOWS = sys.platform == 'win32'
 _DARWIN = sys.platform == 'darwin'
@@ -212,7 +212,6 @@ class _Evdev:
         self.probe()
         if not self.fds:
             raise OSError('no readable mouse in ' + directory)
-        self.stop()
 
     @staticmethod
     def bits(fd, kind, size):
@@ -220,8 +219,19 @@ class _Evdev:
         fcntl.ioctl(fd, (2 << 30) | (size << 16) | (ord('E') << 8) | (0x20 + kind), buf, True)
         return buf
 
+    @staticmethod
+    def may_be_mouse(path):
+        base = '/sys/class/input/%s/device/capabilities/' % os.path.basename(path)
+        try:
+            with open(base + 'rel') as file:
+                return int(file.read().split()[-1], 16) & 3 == 3
+        except (OSError, ValueError, IndexError):
+            return True
+
     def probe(self):
         for path in sorted(glob.glob(self.directory + '/event*')):
+            if not self.may_be_mouse(path):
+                continue
             try:
                 fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
             except OSError:
@@ -237,8 +247,8 @@ class _Evdev:
             os.close(fd)
 
     def start(self):
-        self.stop()
-        self.probe()
+        if not self.fds:
+            self.probe()
         for fd in list(self.fds):
             try:
                 fcntl.ioctl(fd, _GRAB, 1)
@@ -275,8 +285,9 @@ class _Evdev:
         return dx, dy
 
     def stop(self):
-        while self.fds:
-            os.close(self.fds.pop())
+        held, self.fds = self.fds, []
+        if held:
+            threading.Thread(target=lambda: [os.close(fd) for fd in held], daemon=True).start()
 
     close = stop
 

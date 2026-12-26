@@ -5,6 +5,7 @@
 - New `textinput` component: a drawn cursor with a custom symbol and colour, shell-style line editing for a single line, and text editor behaviour with `multiline`.
 - New `inp.lockmouse()`, `unlockmouse()` and `mouselocked`, which `mousedelta()` follows, and `inp.ontext` for typed text.
 - The kitty keyboard protocol is now asked to report the typed text of keys.
+- Fixed: `inp.lockmouse()` and `unlockmouse()` could freeze the game for seconds with the `evdev` method.
 - New `inp.setmouse(x, y)` moves the pointer to a cell on Windows, macOS, X11 and Wayland (through `/dev/uinput`).
 - Fixed: in a scene with `scene.physics.solidaxes`, a sprite body that moved only along such an axis kept colliding at its old depth, so it was pushed sideways or ended up inside walls.
 - Fixed: with the native core, animated scenes stalled now and then, longer each time, because painted grids were kept until thousands had piled up.
