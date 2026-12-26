@@ -832,7 +832,7 @@ class Compositor:
     @staticmethod
     def signature(sc, tfs, env, view):
         return (env, view, sc.camera.transform.rotation, tuple(sorted(sc.camera.transform._turns.items())), sc.camera.lens.perspective, sc.camera.lens.zoom, tuple(sc.camera.transform._p[2:]), sc.aspect,
-                sc.camera.lens.far, sc.camera.lens.near, sc.fog.distance, sc.fog.start, sc.fog.color,
+                sc.camera.lens.far, sc.camera.lens.near, sc.fog.distance, sc.fog.start, sc.fog.color, sc._lighting.state() if sc._lighting is not None else (),
                 tuple([(t, t._rev, tuple(t._p)) for t in tfs if t.projected]))
 
     def raster(self, sc, tfs, view, bg):
@@ -842,24 +842,26 @@ class Compositor:
         buf = _projection.depthbuffer(cam)
         shaded = bool(sc.lights) or sc.ambient < 1
         faced = any(l.on and l.faces for l in sc.lights)
+        lighting = sc._lighting
+        setup = lighting.prepare(cam, tfs) if lighting is not None and lighting.lights else None
         for t in sorted(tfs, key=lambda t: t.z):
             if not t.projected or not t.show:
                 continue
-            self.drawn(sc, t, cam, buf, shaded, faced)
+            self.drawn(sc, t, cam, buf, shaded, faced, setup)
         found = buf.text(_fog.fader(sc) if cam.fog else None)
         if not found:
             return []
         grid = self.parse(sc, found, False)
         return [(view[0], view[1], grid)]
 
-    def drawn(self, sc, t, cam, buf, shaded, faced=False):
+    def drawn(self, sc, t, cam, buf, shaded, faced=False, setup=None):
         fr = _spatial.frame(cam, t)
         if not fr.layers:
             return
         step = fr.steps[0] if fr.steps else 1
         axis = fr.axes[0] if fr.axes else None
         if len(fr.axes) < 2:
-            self.meshed(sc, t, cam, buf, fr, fr.layers, axis, step, fr.base, shaded, faced)
+            self.meshed(sc, t, cam, buf, fr, fr.layers, axis, step, fr.base, shaded, faced, setup)
             return
         groups = {}
         for offset, plane in fr.layers:
@@ -869,23 +871,25 @@ class Compositor:
             base = list(fr.base)
             for value, vec in zip(rest, fr.q[1:]):
                 base = [b + value * v for b, v in zip(base, vec)]
-            self.meshed(sc, t, cam, buf, fr, layers, axis, step, base, shaded, faced)
+            self.meshed(sc, t, cam, buf, fr, layers, axis, step, base, shaded, faced, setup)
 
-    def meshed(self, sc, t, cam, buf, fr, layers, axis, step, base, shaded, faced):
+    def meshed(self, sc, t, cam, buf, fr, layers, axis, step, base, shaded, faced, setup=None):
         found = _spatial.mesh(layers, axis, step)
         held = fr.base
         fr.base = base
         try:
             if not _spatial.visible(cam, fr, found):
                 return
-            faces = _spatial.quads(cam, fr, found)
+            faces = _spatial.quads(cam, fr, found) if setup is None else None
         finally:
             fr.base = held
         native = self.native and getattr(_nat, 'raster_voxels', None)
         draw = native or _spatial.raster
-        hits = draw(faces, cam.cx, cam.cy, cam.a, cam.zoom, cam.f, cam.near, cam.far, cam.view)
-        if not hits:
-            return
+        hits = None
+        if setup is None:
+            hits = draw(faces, cam.cx, cam.cy, cam.a, cam.zoom, cam.f, cam.near, cam.far, cam.view)
+            if not hits:
+                return
         planes = [plane for _, plane in layers]
         if shaded and not t.billboard:
             flat = faced and not fr.spun and not t.rotation % 360 and t._flip is None
@@ -905,7 +909,18 @@ class Compositor:
                 if t._sprite is not None or fr.spun:
                     planes[number] = self.shade(sc, t, plane, origin, place)
         cells = [planes[number].get(spot) or layers[number][1][spot] for number, spot in found.keys]
-        buf.put(hits, cells)
+        if setup is None:
+            buf.put(hits, cells)
+            return
+        fr.base = base
+        try:
+            if t.billboard:
+                faces = _spatial.quads(cam, fr, found)
+                buf.put(draw(faces, cam.cx, cam.cy, cam.a, cam.zoom, cam.f, cam.near, cam.far, cam.view), cells)
+            else:
+                sc.lighting.draw(cam, fr, found, setup, draw, cells, buf)
+        finally:
+            fr.base = held
 
     @staticmethod
     def placer(sc, t, origin, offset, pivot, spun, faced):

@@ -182,6 +182,19 @@ class Camera(obj):
         self.lens.perspective = math.hypot(flat, dy)
         self._pin(target, [0.0] * self.scene._axes.n)
 
+    def avoid(self, target, distance, margin=1.0, ignore=(), zoom=1.0):
+        point = self._spot(target)
+        cam = self.projector()
+        point = point + list(cam.cam[len(point):])
+        back = self.basis()[2]
+        skip = list(ignore) + ([target] if hasattr(target, 'transform') else [])
+        hit = _spatial.raycast(cam, self.scene.objs, point, [-v for v in back], None, distance + margin, skip, None, False)
+        near = distance if hit is None else max(1.0, min(distance, hit.distance - margin))
+        self.lens.perspective = near
+        self.lens.zoom = zoom * distance / near
+        self._pin(point, [0.0] * cam.n)
+        return near
+
     def basis(self):
         cam = self.projector()
         found = []

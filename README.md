@@ -746,6 +746,54 @@ if hit:
     pen.down(hit.point)
 ```
 
+**Rigid bodies in 3D.** `scene.space` is a separate 3D physics world with full rotation, stepped by the scene's tick. Adding an object turns its flat physics off.
+
+```python
+scene.space.gravity = (0, -20, 0)
+scene.space.add(floor, static=True)                       # shape='box' (default), 'sphere' or 'mesh' (static only)
+body = scene.space.add(crate, mass=2, bounce=0.3, friction=0.6)
+body.velocity = (10, 0, 0)
+body.spin = (0, 90, 0)                                    # degrees per second about x, y, z
+body.push((0, 20, 0), at=point)                           # impulse; off-centre points make it spin
+body.thrust((0, 0, -5))                                   # force for the next tick
+body.ontouch = lambda other, normal: None
+```
+
+A box or sphere collides as the bounds of the object's cells. A `mesh` collider follows the cells, for level geometry. Very fast, small bodies can pass through thin ones; raise `scene.space.substeps` if they do.
+
+**Parents and children.**
+
+```python
+link = scene.attach(turret, tank)      # keeps the current relative position and rotation
+link.offset = (0, 3, 0)
+link.rotate(y=5)                       # turn the child relative to its parent
+scene.detach(turret)
+```
+
+Children follow on every tick, after physics, and chains work.
+
+**3D lighting and shadows.**
+
+```python
+scene.lighting.ambient = 0.2
+sun = scene.lighting.sun(direction=(1, -2, -1))           # the way the light travels
+lamp = scene.lighting.point((10, 8, 5), color=(255, 180, 90), range=40)
+scene.lighting.remove(lamp)
+```
+
+Faces are lit by their angle to each light, and `shadows=True` casts a ray from every lit screen cell, which costs more with many objects. These lights are independent of the flat `light` component. Billboards are not lit.
+
+**Models.** `session.styler.model('ship.obj', size=20)` turns a Wavefront OBJ file into a sprite of cells. `filled=True` fills closed models, `color=` overrides the `.mtl` diffuse colours, and `char=` picks the cell character. Textures are not read.
+
+**Camera collision and pathfinding.**
+
+```python
+scene.camera.avoid(hero, distance=40)        # call each frame: pulls the eye in front of walls
+path = scene.pathfind(start, goal, ignore=[hero], ground=True)   # list of world cells, or None
+```
+
+`ground=True` walks on solid cells and climbs one cell steps; without it the path may fly. `size=(w, h, d)` gives the mover's size in cells.
+
 **How projected scenes are drawn.** A sprite whose layers are at most one unit apart is a solid: only the faces next to an empty cell are drawn, faces turned away from the eye are skipped, and each screen cell takes the nearest face under its centre. Layers farther apart and plain text are flat sheets. Objects outside the view are skipped before any of this work, and geometry is cut at `lens.near`. The same step runs in the native core when it is available.
 
 `lens.near` hides the parts of an object that are inside or right in front of the eye, which would otherwise be magnified so much that they smear over the screen. Distance for `lens.far` and fog is measured from the camera point in every axis. These settings are per scene; share them with `sharevar` if other clients need them.

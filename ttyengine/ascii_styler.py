@@ -102,7 +102,14 @@ def _rgb(color):
     return Styler._rgb_uncached(color)
 
 
-class Styler:
+class _Models:
+    @staticmethod
+    def model(source, size=16, char='█', color=None, filled=False, aspect=0.5):
+        from . import mesh
+        return mesh.load(source, size, char, color, filled, aspect)
+
+
+class Styler(_Models):
     def __init__(self, source=None, bgcolor=DEFAULT_BG, fgcolor=DEFAULT_FG):
         self.source = source
         self._bgcolor = bgcolor
