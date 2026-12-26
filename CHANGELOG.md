@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed: with the native core, animated scenes stalled now and then, longer each time, because painted grids were kept until thousands had piled up.
+
 3D additions and fixes:
 
 - `slope` and `friction` work on every axis in `scene.physics.solidaxes`, and `joint` holds linked objects together on those axes.

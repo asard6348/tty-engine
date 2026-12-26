@@ -169,7 +169,7 @@ class Compositor:
     runs = re.compile(b'\x01(?:\x00{0,3}\x01)*')
     sgr = ansi.SGR
     native = True
-    GRID_LIMIT = 8192
+    GRID_LIMIT = 64
 
     def __init__(self, no_color=None, vsync=False, refresh=None):
         self.no_color = no_color
@@ -182,6 +182,7 @@ class Compositor:
         self._front_list = None
         self._canvas = None
         self._grids = {}
+        self._grid_room = 0
         self._front_native = False
         self._mirrors = {}
         self._wids = 0
@@ -1076,6 +1077,16 @@ class Compositor:
             entry = self._grids[id(grid)] = (grid, self._canvas.compile(grid))
         return entry[1]
 
+    def _sweep_grids(self, layers):
+        live = {id(state[2]) for state in self.known.values()}
+        for layer in layers:
+            if not isinstance(layer[3], _Mirror):
+                live.update([id(sprite[2]) for sprite in layer[3]])
+        grids = self._grids
+        for key in [k for k in grids if k not in live]:
+            self._canvas.drop_grid(grids.pop(key)[1])
+        self._grid_room = 2 * len(grids)
+
     def _unmirror(self, sc):
         mirror = self._mirrors.pop(sc, None)
         if mirror is None:
@@ -1304,12 +1315,6 @@ class Compositor:
         if not any(x0 < x1 and y0 < y1 and x0 < width and x1 > 0 and y0 < height and y1 > 0 for x0, y0, x1, y1 in rects):
             return '', None
         self._ensure_canvas()
-        if len(self._grids) > self.GRID_LIMIT:
-            self._unmirror_all()
-            grids = self._grids
-            for key in list(grids)[:self.GRID_LIMIT // 2]:
-                entry = grids.pop(key)
-                self._canvas.drop_grid(entry[1])
         layers = list(self.layers(items, width, height, autobg))
         packed = self._pack(layers)
         if packed is None:
@@ -1325,6 +1330,8 @@ class Compositor:
         if not self._front_native:
             self._canvas.load_front(self._front_list, width, height)
             self._front_native = True
+        if len(self._grids) > max(self.GRID_LIMIT, self._grid_room):
+            self._sweep_grids(layers)
         base = self.bgstyle(outer) if outer is not None else ''
         return self._canvas.compose(rects, packed, regx, regy, base, plain), None
 
