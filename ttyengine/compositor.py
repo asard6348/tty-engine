@@ -16,6 +16,7 @@ from . import spatial as _spatial
 from .ascii_styler import alphamark, alphaparse, bgrecomp, fgrecomp
 
 COVER = {' ': 0.0, '█': 1.0, '▓': 0.75, '▒': 0.5, '░': 0.25, '▀': 0.5, '▄': 0.5, '▌': 0.5, '▐': 0.5}
+_ESCAPE = re.compile('\x1b\\[[0-9;:]*[A-Za-z]')
 _kinds = {}
 
 
@@ -191,6 +192,8 @@ class Compositor:
         self.width = 0
         self.height = 0
         self.known = {}
+        self._extents = {}
+        self._culled = set()
         self.envs = {}
         self.layered = {}
         self.glows = {}
@@ -552,6 +555,27 @@ class Compositor:
                 elif style == '' or style == plain:
                     line[x] = (char, glow)
 
+    def _outside(self, t, camx, camy, xoff, yoff, bounds):
+        from .components.transform import transform
+        if type(t).state is not transform.state or not t.show:
+            return None
+        t._stylecheck()
+        text = t.vtext
+        held = self._extents.get(t)
+        if held is None or held[0] is not text:
+            lines = _ESCAPE.sub('', text).split('\n')
+            held = self._extents[t] = (text, 2 * max(map(len, lines)) + 2, len(lines))
+        if t._fixed:
+            camx = camy = 0
+        p = t._p
+        x = int((p[0] + t.vx - camx + 0.5) // 1)
+        y = -int((p[1] + t.vy - camy + 0.5) // 1)
+        left = x + xoff
+        top = y - yoff
+        if left < bounds[2] and left + held[1] > bounds[0] and top < bounds[3] and top + held[2] > bounds[1]:
+            return None
+        return (x, y, '', xoff, yoff)
+
     def sync(self, items, active, width, height):
         rects = []
         seen = set()
@@ -571,7 +595,8 @@ class Compositor:
                 bgcolor = sc.bgcolor
                 lights = sc.lights
                 env = (camx, camy, xoff, yoff, bgcolor, sc.fgcolor, sc.ambient,
-                       tuple([(id(l), l._version, l.on) for l in lights]) if lights else ())
+                       tuple([(id(l), l._version, l.on) for l in lights]) if lights else (),
+                       self.clip(sc.canvas, sc.view.region, width, height))
                 before = self.envs.get(sc)
                 same = before == env
                 self.envs[sc] = env
@@ -619,6 +644,15 @@ class Compositor:
                 elif self._cool.get(sc):
                     self._cool[sc] -= 1
             if live:
+                bounds = None
+                if not fast and not proj and not sc._pinned and not self.roll(sc):
+                    if not self._store_eligible(sc, live, proj):
+                        bounds = env[-1]
+                if bounds is not None:
+                    self._culled.add(sc)
+                elif sc in self._culled:
+                    self._culled.discard(sc)
+                    same = False
                 for t in (() if fast else tfs):
                     if proj and t.projected:
                         continue
@@ -630,7 +664,13 @@ class Compositor:
                     if state is None:
                         state = known[t] = [(0, 0, '', 0, 0), None, [], 0, -1, 0]
                         layered.pop(sc, None)
-                    current = t.state(camx, camy, xoff, yoff)
+                    current = None
+                    if bounds is not None:
+                        current = self._outside(t, camx, camy, xoff, yoff, bounds)
+                    if current is None:
+                        current = t.state(camx, camy, xoff, yoff)
+                    else:
+                        state[1] = None
                     state[4] = t._rev
                     previous = state[0]
                     z = t.z
@@ -698,6 +738,7 @@ class Compositor:
         if not seen.issuperset(known):
             for t in [t for t in known if t not in seen]:
                 state = known.pop(t)
+                self._extents.pop(t, None)
                 if state[0][2]:
                     x, y, _, xo, yo = state[0]
                     rects.append((x + xo, y - yo, x + xo + state[3], y - yo + len(state[2])))

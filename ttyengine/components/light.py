@@ -71,6 +71,7 @@ class light(_lerpable, _keyed):
         self._deep = None
         self._origin = (0.0, 0.0)
         self._heading = None
+        self._reachbox = None
         self._normal = (0.0, 1.0)
         self._color = (255, 255, 255)
         self._alpha = 1.0

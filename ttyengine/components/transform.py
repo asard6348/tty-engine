@@ -1912,10 +1912,13 @@ class transform(_change_callback, _lerpable, _keyed):
         for l in active:
             if l._occ is None:
                 l._prepare()
-            lx, ly = l._origin
-            span = l._radius + l._length / 2
-            reach = span / l.t.aspect + 1
-            if right < lx - reach or ox > lx + reach or oy < ly - span - 1 or bottom > ly + span + 1:
+            box = l._reachbox
+            if box is None or box[0] is not l._origin or box[1] != l._version:
+                lx, ly = l._origin
+                span = l._radius + l._length / 2
+                reach = span / l.t.aspect + 1
+                box = l._reachbox = (l._origin, l._version, lx - reach, lx + reach, ly - span - 1, ly + span + 1)
+            if right < box[2] or ox > box[3] or oy < box[4] or bottom > box[5]:
                 continue
             near.append((id(l), l._version))
         return tuple(near)
@@ -1937,7 +1940,7 @@ class transform(_change_callback, _lerpable, _keyed):
     def _unchanged(self, sc, near):
         if len(near) != 1 or sc.projected():
             return False
-        for l in self._active_lights():
+        for l in sc.lights:
             if id(l) == near[0][0]:
                 if l._mix or l._shadows or l._cone is not None or l._focus or l._length:
                     return False
