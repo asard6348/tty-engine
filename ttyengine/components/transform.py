@@ -1876,10 +1876,11 @@ class transform(_change_callback, _lerpable, _keyed):
             active = [l for l in sc.lights if l.on]
             memo = sc._lights_memo = (_LIGHT_REV[0], sc.lights, len(sc.lights), active,
                                       all(l._affect is None for l in active),
-                                      tuple((id(l), l._version) for l in active))
+                                      tuple((id(l), l._version) for l in active),
+                                      list({id(l._affect): l for l in active}.values()), {})
         if memo[4]:
             return memo[5]
-        return tuple((id(l), l._version) for l in memo[3] if l._affects(self.obj))
+        return tuple((id(l), l._version) for l in self._active_lights())
 
     def _active_lights(self):
         sc = self.scene
@@ -1889,7 +1890,12 @@ class transform(_change_callback, _lerpable, _keyed):
             memo = sc._lights_memo
         if memo[4]:
             return memo[3]
-        return [l for l in memo[3] if l._affects(self.obj)]
+        tag = tuple(l._affects(self.obj) for l in memo[6])
+        found = memo[7].get(tag)
+        if found is None:
+            passed = {id(l._affect) for l, hit in zip(memo[6], tag) if hit}
+            found = memo[7][tag] = [l for l in memo[3] if id(l._affect) in passed]
+        return found
 
     def _lights_near(self, text):
         active = self._active_lights()
@@ -1925,8 +1931,20 @@ class transform(_change_callback, _lerpable, _keyed):
         key = (text, self._origin(), sc.ambient, sc.bgcolor, sc.fgcolor, lights, tuple(self._p[2:]) if sc.projected() else ())
         if self._litkey != key:
             self._litkey = key
-            self._lit = light.shade(sc, self.obj, text)
+            self._lit = text if self._unchanged(sc, lights) else light.shade(sc, self.obj, text)
         return self._lit
+
+    def _unchanged(self, sc, near):
+        if len(near) != 1 or sc.projected():
+            return False
+        for l in self._active_lights():
+            if id(l) == near[0][0]:
+                if l._mix or l._shadows or l._cone is not None or l._focus or l._length:
+                    return False
+                ox, oy = self._origin()
+                far = abs(ox - l._origin[0]) * l.t.aspect + abs(oy - l._origin[1]) + l._radius * 0.001
+                return far < l._radius and sc.ambient + l._alpha * (1 - far / l._radius) ** l._falloff >= 1
+        return False
 
     def state(self, camx, camy, xoff, yoff):
         if not self.show:
