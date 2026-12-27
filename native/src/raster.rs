@@ -401,6 +401,8 @@ fn render(source: &RotateSource, lay: &Layout, turn: &Turn) -> Option<String> {
     Some(out)
 }
 
+const DETACH: usize = 512;
+
 #[pyfunction]
 #[allow(clippy::type_complexity)]
 pub fn rotate_rows(
@@ -412,15 +414,25 @@ pub fn rotate_rows(
 ) -> Option<(String, String, f64, f64, i64, i64)> {
     let (ma, mb, mc, md, ja, jb, jc, jd) = matrix;
     let turn = Turn { ma, mb, mc, md, ja, jb, jc, jd, aspect, ident };
+    let py = plain.py();
     let plain = plain.get();
     let shown = shown.get();
-    let base = layout(plain, &turn)?;
-    let text = render(plain, &base, &turn)?;
-    let seen = if shown.glyphs == plain.glyphs {
-        render(shown, &base, &turn)?
+    if plain.cells.len() < DETACH {
+        turned(plain, shown, &turn)
     } else {
-        match layout(shown, &turn) {
-            Some(other) => render(shown, &other, &turn)?,
+        py.allow_threads(|| turned(plain, shown, &turn))
+    }
+}
+
+#[allow(clippy::type_complexity)]
+fn turned(plain: &RotateSource, shown: &RotateSource, turn: &Turn) -> Option<(String, String, f64, f64, i64, i64)> {
+    let base = layout(plain, turn)?;
+    let text = render(plain, &base, turn)?;
+    let seen = if shown.glyphs == plain.glyphs {
+        render(shown, &base, turn)?
+    } else {
+        match layout(shown, turn) {
+            Some(other) => render(shown, &other, turn)?,
             None => String::new(),
         }
     };

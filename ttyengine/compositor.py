@@ -951,7 +951,13 @@ class Compositor:
                     place = self.placer(sc, t, origin, offset, pivot, [], True)
                 if t._sprite is not None or fr.spun:
                     planes[number] = self.shade(sc, t, styled[number], origin, place)
-        cells = [planes[number].get(spot) or styled[number][spot] for number, spot in found.keys]
+        keys = found.keys
+        cells = {}
+        for hit in hits:
+            index = hit[3]
+            if index not in cells:
+                number, spot = keys[index]
+                cells[index] = planes[number].get(spot) or styled[number][spot]
         buf.put(hits, cells)
 
     @staticmethod
@@ -1003,7 +1009,8 @@ class Compositor:
         from .components.light import light
         if not plane:
             return plane
-        rows = [[None] * (max(c for c, _ in plane) + 1) for _ in range(max(r for _, r in plane) + 1)]
+        width = max(c for c, _ in plane) + 1
+        rows = [[None] * width for _ in range(max(r for _, r in plane) + 1)]
         for (c, r), cell in plane.items():
             rows[r][c] = cell
         text = _cells.build(rows)

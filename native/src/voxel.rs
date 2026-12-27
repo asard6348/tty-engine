@@ -6,6 +6,7 @@ use crate::hash::Map;
 const JX: f64 = 1.3e-7;
 const JY: f64 = -1.7e-7;
 const TIE: f64 = 1e-9;
+const DETACH: usize = 4096;
 
 type V3 = [f64; 3];
 
@@ -253,20 +254,30 @@ pub fn raster_voxels(
     view: (i64, i64, i64, i64),
 ) -> PyResult<Vec<(i64, i64, f64, i32, f64)>> {
     let lens = Lens { cx, cy, a, zoom, f, near, far };
+    let py = faces.py();
     let faces: Vec<Face> = faces.iter().map(|item| read(&item)).collect::<PyResult<_>>()?;
+    let texels: usize = faces.iter().map(|face| face.tex.len()).sum();
+    if texels < DETACH {
+        Ok(paint(&lens, &faces, view))
+    } else {
+        Ok(py.allow_threads(|| paint(&lens, &faces, view)))
+    }
+}
+
+fn paint(lens: &Lens, faces: &[Face], view: (i64, i64, i64, i64)) -> Vec<(i64, i64, f64, i32, f64)> {
     let mut buf = Buffer::new(view);
     let mut pending: Map<(i64, i64), (f64, i32, f64)> = Map::default();
-    for face in &faces {
-        draw(&lens, face, &mut buf);
+    for face in faces {
+        draw(lens, face, &mut buf);
         if face.plate {
-            if let Some((ns, nt)) = minified(&lens, face) {
-                stamp(&lens, face, &buf, &mut pending, ns, nt);
+            if let Some((ns, nt)) = minified(lens, face) {
+                stamp(lens, face, &buf, &mut pending, ns, nt);
             }
         }
     }
     if pending.is_empty() && buf.index.iter().all(|&i| i < 0) {
-        for face in &faces {
-            stamp(&lens, face, &buf, &mut pending, 1, 1);
+        for face in faces {
+            stamp(lens, face, &buf, &mut pending, 1, 1);
         }
     }
     let mut out = Vec::new();
@@ -284,5 +295,5 @@ pub fn raster_voxels(
             out.push((buf.y0 + i64i / buf.width, buf.x0 + i64i % buf.width, buf.z[i], index, buf.dist[i]));
         }
     }
-    Ok(out)
+    out
 }

@@ -794,6 +794,7 @@ class light(_lerpable, _keyed):
         bgdef = tuple(scene.bgcolor)
         owner = id(obj)
         shaded = {}
+        unlit = {}
         changed = False
         for (ci, ri), (char, style) in pixels.items():
             hasbg = bool(style) and t._has_background(style)
@@ -829,6 +830,11 @@ class light(_lerpable, _keyed):
             else:
                 tint = None
                 amount = 0.0
+                known = unlit.get((style, char == ' '))
+                if known is not None:
+                    shaded[(ci, ri)] = (char, known)
+                    changed = True
+                    continue
 
             def blend(base):
                 out = [bgdef[k] + (base[k] - bgdef[k]) * level for k in range(3)]
@@ -858,6 +864,8 @@ class light(_lerpable, _keyed):
                 newstyle += ansi.fg(*fgnew)
             elif fgtext is not None:
                 newstyle += fgtext
+            if total <= 0:
+                unlit[(style, char == ' ')] = newstyle
             shaded[(ci, ri)] = (char, newstyle)
             changed = True
         if not changed:
