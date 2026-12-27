@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0b
 
 - Faster lit scenes: each `affect` rule of the lights is checked once per object, and objects outside the view are no longer shaded.
 - Faster physics with the native core: jointed bodies run in it, so figures made of joints no longer fall back to Python.
@@ -64,7 +64,7 @@ Fixes:
 
 - `World.front()` and `World.back()` now place the world above or below all others.
 
-## Unreleased
+## 0.3.0a
 
 - Fixed: the debug window redraws its contents and bottom bar when it is resized, and long output no longer scrolls the bar out of place.
 - Lighting follows the rotation of an object. Cells of a turned object are now lit by where they stand in the scene after the turn (their position along every axis, so distance to the light and shadows follow), not by where they would be if the object were unturned. A two-layer sprite turned half a turn is lit the other way round.
