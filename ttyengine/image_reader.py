@@ -21,6 +21,43 @@ def read(path):
     return decode(data, path)
 
 
+def probe(data):
+    try:
+        if _is_png(data):
+            size = struct.unpack_from('>II', data, 16)
+        elif _is_gif(data):
+            size = struct.unpack_from('<HH', data, 6)
+        elif _is_bmp(data):
+            if struct.unpack_from('<I', data, 14)[0] == 12:
+                size = struct.unpack_from('<HH', data, 18)
+            else:
+                w, h = struct.unpack_from('<ii', data, 18)
+                size = (w, abs(h))
+        elif _is_pnm(data) and data[1:2] != b'7':
+            found = re.match(rb'P\d(?:\s|#[^\n]*\n)+(\d+)(?:\s|#[^\n]*\n)+(\d+)', data)
+            size = (int(found.group(1)), int(found.group(2))) if found else None
+        elif _is_jpeg(data):
+            size = None
+            pos = 2
+            while pos + 9 <= len(data):
+                marker = data[pos + 1]
+                if data[pos] != 0xFF or marker == 0xFF:
+                    pos += 1
+                elif marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:
+                    pos += 2
+                elif marker in (0xC0, 0xC1, 0xC2):
+                    h, w = struct.unpack_from('>HH', data, pos + 5)
+                    size = (w, h)
+                    break
+                else:
+                    pos += 2 + struct.unpack_from('>H', data, pos + 2)[0]
+        else:
+            size = None
+    except (struct.error, ValueError):
+        return None
+    return tuple(size) if size and min(size) > 0 else None
+
+
 def decode(data, path=None):
     error = None
     for check, decoder in _FORMATS:

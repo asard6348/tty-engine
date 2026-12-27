@@ -10,6 +10,7 @@ _MODULES = (
     ('components.light', '_nat'),
     ('components.inherit', '_nat'),
     ('broadphase', 'Grid'),
+    ('loading', '_nat'),
 )
 
 

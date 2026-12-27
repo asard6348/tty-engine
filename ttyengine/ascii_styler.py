@@ -1,12 +1,13 @@
 import re, shutil, colorsys, math, itertools
 from functools import lru_cache
 from . import ansi
+from . import loading as _loading
 from . import cells as _cells
 from . import axes as _axes
 from . import sprite as _sprite
 from . import region as _regions
 from .figlet import Figlet, available
-from .image_reader import read as readimage
+from .image_reader import read as readimage, decode as decodeimage, probe as probeimage
 
 DEFAULT_IMAGE_WIDTH = 80
 
@@ -104,9 +105,9 @@ def _rgb(color):
 
 class _Models:
     @staticmethod
-    def model(source, size=16, char='█', color=None, filled=False, aspect=0.5, up='y'):
+    def model(source, size=16, char='█', color=None, filled=False, aspect=0.5, up='y', progressive=False):
         from . import mesh
-        return mesh.load(source, size, char, color, filled, aspect, up)
+        return mesh.load(source, size, char, color, filled, aspect, up, progressive)
 
 
 class Styler(_Models):
@@ -329,7 +330,8 @@ class Styler(_Models):
         )
 
     @staticmethod
-    def image(path, width=None, height=None, shades=DEFAULT_SHADES, aspect=0.5, color=None, bgcolor=None):
+    def image(path, width=None, height=None, shades=DEFAULT_SHADES, aspect=0.5, color=None, bgcolor=None,
+              progressive=False):
         if not shades:
             raise ValueError("shades must not be empty")
         if aspect <= 0:
@@ -342,66 +344,111 @@ class Styler(_Models):
             if backdrop is None:
                 raise ValueError('unknown color: %r' % (bgcolor,))
         coverage = bool(color) or backdrop is not None
-        iw, ih, px = readimage(path)
-        if width is None and height is None:
-            width = min(iw, DEFAULT_IMAGE_WIDTH)
-        if width is None:
-            width = round(height * iw / (ih * aspect))
-        if height is None:
-            height = round(width * ih / iw * aspect)
-        width = max(1, int(width))
-        height = max(1, int(height))
-        top = len(shades) - 1
-        lines = []
-        for cy in range(height):
-            y0 = cy * ih // height
-            y1 = max(y0 + 1, (cy + 1) * ih // height)
-            sr = [0] * iw
-            sg = [0] * iw
-            sb = [0] * iw
-            sa = [0] * iw
-            for y in range(y0, y1):
-                o = y * iw * 4
-                r = px[o:o + iw * 4:4]
-                g = px[o + 1:o + iw * 4:4]
-                b = px[o + 2:o + iw * 4:4]
-                a = px[o + 3:o + iw * 4:4]
-                sr = [t + v * w for t, v, w in zip(sr, r, a)]
-                sg = [t + v * w for t, v, w in zip(sg, g, a)]
-                sb = [t + v * w for t, v, w in zip(sb, b, a)]
-                if coverage:
-                    sa = [t + w for t, w in zip(sa, a)]
-            row = [] if backdrop is None else [ansi.bg(*backdrop)]
-            current = None
-            for cx in range(width):
-                x0 = cx * iw // width
-                x1 = max(x0 + 1, (cx + 1) * iw // width)
-                norm = (x1 - x0) * (y1 - y0) * 255
-                red = sum(sr[x0:x1]) / norm
-                green = sum(sg[x0:x1]) / norm
-                blue = sum(sb[x0:x1]) / norm
-                opaque = sum(sa[x0:x1]) if coverage else 1
-                if backdrop is not None:
-                    clear = 1 - opaque / norm
-                    red += backdrop[0] * clear
-                    green += backdrop[1] * clear
-                    blue += backdrop[2] * clear
-                level = (54 * red + 183 * green + 19 * blue) / 65280
-                char = shades[min(top, int(level * len(shades)))]
-                if coverage:
-                    if not opaque:
-                        char = ' '
-                    elif color and char != ' ':
-                        rgb = (round(red), round(green), round(blue))
-                        if rgb != current:
-                            row.append(ansi.fg(*rgb))
-                            current = rgb
-                row.append(char)
-            line = ''.join(row)
-            if backdrop is None:
-                line = line.rstrip(' ')
-            lines.append(line + ansi.RESET if current or backdrop is not None else line)
-        return '\n'.join(lines)
+
+        def fit(iw, ih):
+            wide, high = width, height
+            if wide is None and high is None:
+                wide = min(iw, DEFAULT_IMAGE_WIDTH)
+            if wide is None:
+                wide = round(high * iw / (ih * aspect))
+            if high is None:
+                high = round(wide * ih / iw * aspect)
+            return max(1, int(wide)), max(1, int(high))
+
+        def render(read):
+            iw, ih, px = read()
+            columns, count = fit(iw, ih)
+            native = _loading._nat
+            if native is not None:
+                px = bytes(px)
+            top = len(shades) - 1
+            lines = []
+            shown = []
+
+            def snapshot():
+                return '\n'.join(shown + [' ' * columns] * (count - len(shown)))
+
+            for cy in range(count):
+                y0 = cy * ih // count
+                y1 = max(y0 + 1, (cy + 1) * ih // count)
+                if native is not None:
+                    sums = native.image_sums(px, iw, y0, y1, columns)
+                else:
+                    sums = Styler._sums(px, iw, y0, y1, columns)
+                row = [] if backdrop is None else [ansi.bg(*backdrop)]
+                current = None
+                for cx in range(columns):
+                    x0 = cx * iw // columns
+                    x1 = max(x0 + 1, (cx + 1) * iw // columns)
+                    norm = (x1 - x0) * (y1 - y0) * 255
+                    r, g, b, a = sums[cx]
+                    red = r / norm
+                    green = g / norm
+                    blue = b / norm
+                    opaque = a if coverage else 1
+                    if backdrop is not None:
+                        clear = 1 - opaque / norm
+                        red += backdrop[0] * clear
+                        green += backdrop[1] * clear
+                        blue += backdrop[2] * clear
+                    level = (54 * red + 183 * green + 19 * blue) / 65280
+                    char = shades[min(top, int(level * len(shades)))]
+                    if coverage:
+                        if not opaque:
+                            char = ' '
+                        elif color and char != ' ':
+                            rgb = (round(red), round(green), round(blue))
+                            if rgb != current:
+                                row.append(ansi.fg(*rgb))
+                                current = rgb
+                    row.append(char)
+                line = ''.join(row)
+                if backdrop is None:
+                    line = line.rstrip(' ')
+                pad = ' ' * (columns - len(ansi.SEQUENCE.sub('', line)))
+                line = line + ansi.RESET if current or backdrop is not None else line
+                lines.append(line)
+                shown.append(line + pad)
+                yield snapshot
+            return '\n'.join(lines)
+
+        if not progressive:
+            return _loading.drain(render(lambda: readimage(path)))
+        with open(path, 'rb') as f:
+            data = f.read()
+        size = probeimage(data)
+        if size is None:
+            decoded = decodeimage(data, path)
+            size = decoded[:2]
+            read = lambda: decoded
+        else:
+            read = lambda: decodeimage(data, path)
+        columns, count = fit(*size)
+        blank = '\n'.join([' ' * columns] * count)
+        return _loading.Loading('text', (columns, count), blank, render(read))
+
+    @staticmethod
+    def _sums(px, iw, y0, y1, width):
+        sr = [0] * iw
+        sg = [0] * iw
+        sb = [0] * iw
+        sa = [0] * iw
+        for y in range(y0, y1):
+            o = y * iw * 4
+            r = px[o:o + iw * 4:4]
+            g = px[o + 1:o + iw * 4:4]
+            b = px[o + 2:o + iw * 4:4]
+            a = px[o + 3:o + iw * 4:4]
+            sr = [t + v * w for t, v, w in zip(sr, r, a)]
+            sg = [t + v * w for t, v, w in zip(sg, g, a)]
+            sb = [t + v * w for t, v, w in zip(sb, b, a)]
+            sa = [t + w for t, w in zip(sa, a)]
+        found = []
+        for cx in range(width):
+            x0 = cx * iw // width
+            x1 = max(x0 + 1, (cx + 1) * iw // width)
+            found.append((sum(sr[x0:x1]), sum(sg[x0:x1]), sum(sb[x0:x1]), sum(sa[x0:x1])))
+        return found
     @staticmethod
     def sprite(layers, axes=None, step=1, spaces=False):
         return _sprite.build(layers, axes, step, spaces)

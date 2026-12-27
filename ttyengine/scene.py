@@ -6,6 +6,7 @@ from .debug import Debugger
 from . import ansi
 from . import axes as _ax
 from . import sprite as _sprite
+from . import loading as _loading
 from . import spatial as _spatial
 from . import navigation as _navigation
 from . import region as _regions
@@ -336,6 +337,12 @@ class obj:
 
     def create(self, text=None, x=None, y=None, **kwargs):
         kwargs.update({k: v for k, v in {'text': text, 'x': x, 'y': y}.items() if v is not None})
+        pending = None
+        for key in ('sprite', 'text'):
+            if isinstance(kwargs.get(key), _loading.Loading):
+                pending = kwargs.pop(key)
+        if pending is not None:
+            kwargs['sprite' if pending.kind == 'sprite' else 'text'] = pending.value
         kwargs, forced = _expand(kwargs)
         processed = set()
 
@@ -358,6 +365,8 @@ class obj:
 
         if self not in self.scene.objs:
             self.scene.objs.append(self)
+        if pending is not None:
+            pending.attach(self)
         return self
 
     def ondiscard(self, callback):
@@ -430,6 +439,7 @@ class Scene:
         self.objs = []
         self._debugger = None
         self.pending = []
+        self._loads = []
         self._maxframerate = 60
         self.framerate = 60
         self._axes = _ax.DEFAULT
@@ -529,6 +539,8 @@ class Scene:
                 cb()
 
     def tick(self, physics=True):
+        if self._loads:
+            _loading.advance(self)
         if len(_modules) != _purity._seen[0]:
             _purity.check()
         dbg = self._debugger

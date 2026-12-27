@@ -844,6 +844,8 @@ text = session.styler.scale('ab\ncd', 2, 1)       # plain styled text scales too
 merged = obj.transform.merge('ab\ncd', (cube, 1, 1, 1), dz=2)
 ```
 
+With `progressive=True`, `session.styler.model` and `session.styler.image` return a loader that already has the final size. Pass it to `create()` and the object fills in while the game runs: on a thread with the native core, or a few milliseconds per `scene.tick()` without it. `load.done` tells whether it has finished, `load.wait()` blocks until it has and `load.attach(obj)` shows it on an existing object. Reading the file and finding the size still block.
+
 `scale` repeats cells to enlarge and keeps the visible cell of each block to shrink, with styles intact. `transform.merge` takes layers that are text, sprites or `(layer, ox, oy, oz, ...)` tuples, shifts every layer along the extra axes with `dz=`, `dw=` like `dx` and `dy`, and centres layers on every axis they share (`center=False` keeps their origins). The result is one sprite over the union of the axes, and text merged with text still returns text. This lets a texture from `session.styler.image` be rotated with `Styler.rotate` and merged into a single sprite.
 
 </details>

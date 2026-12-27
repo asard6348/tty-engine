@@ -34,7 +34,7 @@ def _index(name):
 
 
 class sprite:
-    __slots__ = ('rank', 'axes', 'steps', 'cells', 'spaces', 'size', 'spec', '_points', '_planes', '_flat', '_slabs')
+    __slots__ = ('rank', 'axes', 'steps', 'cells', 'spaces', 'size', 'spec', '_points', '_planes', '_flat', '_slabs', 'box')
 
     def __init__(self, layers, axes=None, step=1, spaces=False):
         depth = _depth(layers)
@@ -65,6 +65,15 @@ class sprite:
         self._planes = None
         self._flat = None
         self._slabs = {}
+        self.box = None
+
+    def __getattr__(self, name):
+        if name != 'spec':
+            raise AttributeError(name)
+        counts = [max([key[n] + 1 for key in self.cells] or [1]) for n in range(self.rank)]
+        self.spec = _assemble(self.cells, self.axes, counts[2:], list(self.steps),
+                              counts[0], counts[1], self.spaces).spec
+        return self.spec
 
     def _walk(self, item, path):
         if isinstance(item, str):
@@ -121,6 +130,13 @@ class sprite:
         return found
 
     def centre(self):
+        if self.box is not None:
+            found = [self.box[0] / 2, -self.box[1] / 2]
+            for axis, step, count in zip(self.axes, self.steps, self.box[2:]):
+                while len(found) <= axis:
+                    found.append(0.0)
+                found[axis] = (count - 1) * step / 2
+            return tuple(found)
         if not self.cells:
             return (0.0, 0.0)
         cols = [coord[0] for coord in self.cells]
@@ -143,7 +159,18 @@ class sprite:
                 held = best.get(key)
                 if held is None or pad[2:] > held[0]:
                     best[key] = (pad[2:], (char, style))
-            if not best:
+            if self.box is not None:
+                rows = [[None] * self.box[0] for _ in range(self.box[1])]
+                for (c, r), (_, cell) in best.items():
+                    rows[r][c] = cell
+                lines = []
+                for row in rows:
+                    end = len(row)
+                    while end and _cells.blank(row[end - 1]):
+                        end -= 1
+                    lines.append(_cells.build([row]) + ' ' * (len(row) - end))
+                self._flat = '\n'.join(lines)
+            elif not best:
                 self._flat = ''
             else:
                 rows = [[None] * (max(c for c, _ in best) + 1) for _ in range(max(r for _, r in best) + 1)]
@@ -151,6 +178,22 @@ class sprite:
                     rows[r][c] = cell
                 self._flat = _cells.build(rows)
         return self._flat
+
+
+def direct(cells, size, flat, box=None):
+    made = sprite.__new__(sprite)
+    made.rank = 3
+    made.axes = (2,)
+    made.steps = (1,)
+    made.spaces = False
+    made.cells = cells
+    made.size = size
+    made.box = box
+    made._flat = flat
+    made._points = None
+    made._planes = None
+    made._slabs = {}
+    return made
 
 
 def build(layers, axes=None, step=1, spaces=False):

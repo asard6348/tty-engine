@@ -15,6 +15,7 @@ mod shape;
 mod world;
 mod nfn;
 mod voxel;
+mod load;
 
 use hash::Map;
 
@@ -351,6 +352,8 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(joint::joint_fix, m)?)?;
     m.add_function(wrap_pyfunction!(joint::hypot, m)?)?;
     m.add_function(wrap_pyfunction!(voxel::raster_voxels, m)?)?;
+    m.add_function(wrap_pyfunction!(load::voxelize, m)?)?;
+    m.add_function(wrap_pyfunction!(load::image_sums, m)?)?;
     m.add_class::<world::World>()?;
     m.add_class::<nfn::NativeFn>()?;
     m.add_function(wrap_pyfunction!(nfn::nfn_ops, m)?)?;
