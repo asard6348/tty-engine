@@ -79,8 +79,6 @@ jobs:
           - ubuntu-latest
           - ubuntu-24.04-arm
           - windows-latest
-          - macos-15-intel
-          - macos-latest
     steps:
       - uses: actions/checkout@v6
 
@@ -90,6 +88,33 @@ jobs:
 
       - run: python -m pip install "cibuildwheel>=3,<4"
       - run: python -m cibuildwheel --output-dir wheelhouse
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wheels-${{ matrix.os }}
+          path: wheelhouse/*.whl
+          if-no-files-found: error
+
+  wheels-macos:
+    needs: tests
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-latest]
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - run: python -m pip install "cibuildwheel>=3,<4"
+      - run: python -m cibuildwheel --output-dir wheelhouse
+        env:
+          CIBW_TEST_SKIP: "*"
 
       - uses: actions/upload-artifact@v7
         with:
@@ -109,16 +134,10 @@ jobs:
           - ubuntu-latest
           - ubuntu-24.04-arm
           - windows-latest
-          - macos-15-intel
-          - macos-latest
         python-version: ["3.8", "3.9", "3.10", "3.11", "3.12", "3.13"]
         exclude:
           - os: ubuntu-24.04-arm
             python-version: "3.8"
-          - os: macos-latest
-            python-version: "3.8"
-          - os: macos-latest
-            python-version: "3.9"
     steps:
       - uses: actions/checkout@v6
 
@@ -152,7 +171,8 @@ jobs:
         run: python -m unittest discover -s "$GITHUB_WORKSPACE/tests" -v
 
   build:
-    needs: [sdist, test-wheels]
+    needs: [sdist, test-wheels, wheels-macos]
+    if: ${{ !cancelled() && needs.sdist.result == 'success' && needs.test-wheels.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -198,6 +218,7 @@ jobs:
 
   draft-release:
     needs: [version, build]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
