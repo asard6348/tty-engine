@@ -4,7 +4,7 @@ import random
 import unittest
 from unittest import mock
 
-from tests.test_nativejoint import run
+from test_nativejoint import run
 
 solver = importlib.import_module("ttyengine.components.joint")
 

@@ -350,6 +350,7 @@ fn scrub_callbacks(py: Python<'_>, objs: &Bound<'_, PyAny>, name: &Bound<'_, PyA
 fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Grid>()?;
     m.add_function(wrap_pyfunction!(joint::joint_fix, m)?)?;
+    joint::PLAIN_HYPOT.store(m.py().version_info() < (3, 10), std::sync::atomic::Ordering::Relaxed);
     m.add_function(wrap_pyfunction!(joint::hypot, m)?)?;
     m.add_function(wrap_pyfunction!(voxel::raster_voxels, m)?)?;
     m.add_function(wrap_pyfunction!(load::voxelize, m)?)?;

@@ -2,6 +2,9 @@ use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyList, PyLong, PyString, PyTuple};
 use std::f64::consts::PI;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+pub static PLAIN_HYPOT: AtomicBool = AtomicBool::new(false);
 
 enum Stop {
     Python,
@@ -64,6 +67,15 @@ pub fn hypot(x: f64, y: f64) -> f64 {
     }
     if max == 0.0 {
         return max;
+    }
+    if PLAIN_HYPOT.load(Ordering::Relaxed) {
+        let (mut csum, mut frac) = (1.0, 0.0);
+        for v in [a, b] {
+            let sm = fast_sum(csum, (v / max) * (v / max));
+            csum = sm.0;
+            frac += sm.1;
+        }
+        return max * (csum - 1.0 + frac).sqrt();
     }
     let exponent = ((max.to_bits() >> 52) & 0x7ff) as i64 - 1022;
     if !(-1000..=1000).contains(&exponent) {

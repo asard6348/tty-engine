@@ -5,7 +5,7 @@ from unittest import mock
 from ttyengine import scene as scene_mod
 from ttyengine.components.physics import physics
 
-from tests.test_engine import PARTS
+from test_engine import PARTS
 
 P = importlib.import_module("ttyengine.components.physics")
 
