@@ -137,6 +137,8 @@ class MixerTests(unittest.TestCase):
         rng = random.Random(5)
         mixer = Mixer(backend=lambda *a: None)
         sounds = [mixer.tone(rng.uniform(100, 1500), 0.5, wave, 0.9) for wave in ("sine", "square", "saw")]
+        for sound in sounds:
+            sound.wait()
         voices = []
         for i, speed in enumerate(speeds):
             voice = Voice(mixer, sounds[i % 3].at_rate(mixer.rate), rng.uniform(0.2, 2.5), rng.uniform(-1, 1), True, None, speed, None, None, None)
