@@ -4,6 +4,7 @@ import unittest
 
 from ttyengine import scene as scene_mod
 from ttyengine.ascii_styler import Styler
+from ttyengine.sound import Sound
 
 CUBE = '\n'.join(['v %d %d %d' % (x, y, z) for x in (0, 1) for y in (0, 1) for z in (0, 1)]
                  + ['f 1 2 4 3', 'f 5 7 8 6', 'f 1 5 6 2', 'f 3 4 8 7', 'f 1 3 7 5', 'f 2 6 8 4']) + '\n'
@@ -58,6 +59,15 @@ class LoadingConsumerTests(unittest.TestCase):
         wanted = Styler.rotate(Styler.scale(plain, 2), yrotation=30)
         self.assertEqual(load.wait().spec, wanted.spec)
         self.assertEqual(obj.transform.sprite.spec, wanted.spec)
+
+class ProgressiveSoundTests(unittest.TestCase):
+    def test_progressive_sounds_end_like_blocking_ones(self):
+        notes = 'C4:0.5 E4:0.5 G4:0.5'
+        for make in (lambda **kw: Sound.tone(duration=0.5, **kw), lambda **kw: Sound.melody(notes, **kw)):
+            plain = make(progressive=False)
+            load = make()
+            self.assertEqual(load.duration, plain.duration)
+            self.assertEqual(load.wait().left, plain.left)
 
 
 if __name__ == '__main__':

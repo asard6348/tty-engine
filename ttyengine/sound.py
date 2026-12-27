@@ -4,6 +4,7 @@ from array import array
 __all__ = ['Mixer', 'Sound', 'Voice', 'note_freq', 'decoders', 'find_ffmpeg', 'set_ffmpeg']
 
 _RATE = 44100
+_PART = 8192
 _TAU = 2.0 * math.pi
 _NOTE_RE = re.compile(r'^([A-Ga-g])([#b]?)(-?\d+)?$')
 _SEMITONES = {'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}
@@ -172,32 +173,42 @@ _WAVES = {'sine': _sine, 'square': _square, 'saw': _saw, 'triangle': _triangle, 
 
 
 def _synth(rate, freq, duration, wave, volume, end_freq, attack, release):
+    out = array('h')
+    for part in _synth_parts(rate, freq, duration, wave, volume, end_freq, attack, release):
+        out.extend(part)
+    return out
+
+
+def _synth_parts(rate, freq, duration, wave, volume, end_freq, attack, release):
     fn = _WAVES.get(wave)
     if fn is None:
         raise ValueError(f'unknown waveform: {wave!r} (choose from {", ".join(_WAVES)})')
     n = max(1, int(duration * rate))
-    out = array('h', bytes(2 * n))
     f0 = note_freq(freq)
     f1 = f0 if end_freq is None else note_freq(end_freq)
     if f0 <= 0.0 and f1 <= 0.0:
-        return out
+        yield array('h', bytes(2 * n))
+        return
     amp = 32767.0 * min(1.0, max(0.0, volume))
     a = max(1, int(attack * rate))
     r = max(1, int(release * rate))
     df = (f1 - f0) / n
     f = f0
     phase = 0.0
-    for i in range(n):
-        env = i / a if i < a else 1.0
-        left = n - i
-        if left < r:
-            env = min(env, left / r)
-        out[i] = int(fn(phase) * amp * env)
-        phase += f / rate
-        if phase >= 1.0:
-            phase -= 1.0
-        f += df
-    return out
+    for start in range(0, n, _PART):
+        out = array('h', bytes(2 * min(_PART, n - start)))
+        for k in range(len(out)):
+            i = start + k
+            env = i / a if i < a else 1.0
+            left = n - i
+            if left < r:
+                env = min(env, left / r)
+            out[k] = int(fn(phase) * amp * env)
+            phase += f / rate
+            if phase >= 1.0:
+                phase -= 1.0
+            f += df
+        yield out
 
 
 def _shorts(raw):
@@ -409,6 +420,52 @@ def _via_ffmpeg(data, path, rate):
     return _with_file(data, path, run)
 
 
+def _wav_parts(fmt, pcm):
+    step = max(1, fmt[1]) * max(1, fmt[3] // 8) * _PART
+    for start in range(0, len(pcm), step):
+        part = _decode(fmt, pcm[start:start + step])
+        yield part.left, part.right
+
+
+def _ffmpeg_parts(data, path, rate):
+    exe = find_ffmpeg()
+    if not exe:
+        raise OSError(_ffmpeg_hint())
+    tmp = None
+    proc = None
+    try:
+        if path is None:
+            fd, tmp = tempfile.mkstemp(prefix='ttyengine_', suffix='.audio')
+            with os.fdopen(fd, 'wb') as f:
+                f.write(data)
+        with tempfile.TemporaryFile() as log:
+            proc = subprocess.Popen([exe, '-v', 'error', '-nostdin', '-i', tmp or path, '-vn', '-f', 's16le',
+                                     '-acodec', 'pcm_s16le', '-ac', '2', '-ar', str(rate), 'pipe:1'],
+                                    stdout=subprocess.PIPE, stderr=log)
+            got = False
+            while True:
+                raw = proc.stdout.read(4 * _PART)
+                if len(raw) < 4:
+                    break
+                got = True
+                samples = _shorts(raw)
+                yield samples[0::2], samples[1::2]
+            if proc.wait() or not got:
+                log.seek(0)
+                raise ValueError((log.read().decode('utf-8', 'replace').strip().splitlines() or ['decode failed'])[-1])
+    finally:
+        if proc:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+            proc.stdout.close()
+        if tmp:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+
+
 def decoders():
     return {'wav': True, 'ffmpeg': find_ffmpeg()}
 
@@ -477,6 +534,10 @@ class Sound:
         self.right = left if right is None else right
         self.rate = rate
         self._cache = {}
+        self.done = True
+        self.error = None
+        self._total = None
+        self._thread = None
 
     @property
     def frames(self):
@@ -484,11 +545,50 @@ class Sound:
 
     @property
     def duration(self):
-        return len(self.left) / float(self.rate)
+        frames = self._total if not self.done and self._total is not None else len(self.left)
+        return frames / float(self.rate)
+
+    def wait(self):
+        if self._thread is not None:
+            self._thread.join()
+        if self.error is not None:
+            raise self.error
+        return self
+
+    @classmethod
+    def _growing(cls, parts, rate, total=None):
+        first = next(parts, None)
+        if first is None:
+            return cls(array('h'), None, rate)
+        left, right = first
+        made = cls(array('h', left), None if right is left else array('h', right), rate)
+        if total is not None and total <= _PART:
+            for left, right in parts:
+                if made.right is not made.left:
+                    made.right.extend(right)
+                made.left.extend(left)
+            return made
+        made.done = False
+        made._total = total
+        made._thread = threading.Thread(target=made._grow, args=(parts,), name='ttyengine-sound', daemon=True)
+        made._thread.start()
+        return made
+
+    def _grow(self, parts):
+        try:
+            for left, right in parts:
+                if self.right is not self.left:
+                    self.right.extend(right)
+                self.left.extend(left)
+        except BaseException as error:
+            self.error = error
+        finally:
+            self.done = True
 
     def at_rate(self, rate):
         if rate == self.rate:
             return self
+        self.wait()
         snd = self._cache.get(rate)
         if snd is None:
             left = _resample(self.left, self.rate, rate)
@@ -497,7 +597,7 @@ class Sound:
         return snd
 
     @classmethod
-    def load(cls, src, rate=None):
+    def load(cls, src, rate=None, progressive=True):
         path = None
         if isinstance(src, (bytes, bytearray, memoryview)):
             data = bytes(src)
@@ -510,6 +610,13 @@ class Sound:
         errors = []
         if data[:4] == b'RIFF' and data[8:12] == b'WAVE':
             try:
+                if progressive:
+                    fmt, pcm = _parse_wav(data)
+                    if not rate or fmt[2] == rate or not find_ffmpeg():
+                        frames = len(pcm) // (max(1, fmt[1]) * max(1, fmt[3] // 8))
+                        snd = cls._growing(_wav_parts(fmt, pcm), fmt[2], frames)
+                        return snd.at_rate(rate) if rate else snd
+                    return cls._growing(_ffmpeg_parts(data, path, int(rate)), int(rate))
                 snd = _decode(*_parse_wav(data))
             except ValueError as e:
                 errors.append(f'wav: {e}')
@@ -521,27 +628,47 @@ class Sound:
                         pass
                 return snd
         try:
+            if progressive:
+                return cls._growing(_ffmpeg_parts(data, path, int(rate or _RATE)), int(rate or _RATE))
             return _via_ffmpeg(data, path, rate)
         except Exception as e:
             errors.append(f'ffmpeg: {e}')
         raise ValueError('cannot decode audio (' + '; '.join(errors) + ')')
 
     @classmethod
-    def tone(cls, freq=440.0, duration=0.2, wave='sine', volume=0.5, end_freq=None, attack=0.005, release=0.02, rate=_RATE):
+    def tone(cls, freq=440.0, duration=0.2, wave='sine', volume=0.5, end_freq=None, attack=0.005, release=0.02, rate=_RATE,
+             progressive=True):
+        if progressive:
+            parts = _synth_parts(rate, freq, duration, wave, volume, end_freq, attack, release)
+            return cls._growing(((part, part) for part in parts), rate, max(1, int(duration * rate)))
         return cls(_synth(rate, freq, duration, wave, volume, end_freq, attack, release), None, rate)
 
     @classmethod
-    def melody(cls, notes, wave='square', volume=0.4, beat=1.0, attack=0.005, release=0.03, rate=_RATE):
+    def melody(cls, notes, wave='square', volume=0.4, beat=1.0, attack=0.005, release=0.03, rate=_RATE,
+               progressive=True):
         if isinstance(notes, str):
             notes = [t for t in re.split(r'[\s,]+', notes.strip()) if t]
-        out = array('h')
+        score = []
         for item in notes:
             if isinstance(item, str):
                 name, _, dur = item.partition(':')
                 beats = float(dur) if dur else 1.0
             else:
                 name, beats = item
-            out.extend(_synth(rate, name, beats * beat, wave, volume, None, attack, release))
+            if progressive:
+                note_freq(name)
+            score.append((name, beats * beat))
+
+        def parts():
+            for name, seconds in score:
+                for part in _synth_parts(rate, name, seconds, wave, volume, None, attack, release):
+                    yield part, part
+
+        if progressive:
+            return cls._growing(parts(), rate, sum([max(1, int(seconds * rate)) for _, seconds in score]))
+        out = array('h')
+        for part, _ in parts():
+            out.extend(part)
         return cls(out, None, rate)
 
 
@@ -757,7 +884,9 @@ class Voice:
         seconds = float(seconds)
         if relative:
             seconds += self.position
-        frames = min(max(seconds, 0.0) * self._sound.rate, float(self._sound.frames))
+        snd = self._sound
+        end = snd.frames if snd.done else snd._total if snd._total is not None else float('inf')
+        frames = min(max(seconds, 0.0) * snd.rate, float(end))
         pending = self._pending
         self._set_pending(frames, bool(pending and pending[1]))
         return self
@@ -1235,23 +1364,24 @@ class Mixer:
             pass
         return name
 
-    def load(self, src):
+    def load(self, src, progressive=True):
         key = None
         if isinstance(src, (str, os.PathLike)):
             key = os.path.abspath(os.fspath(src))
             cached = self._cache.get(key)
-            if cached is not None:
-                return cached
-        snd = Sound.load(src, self.rate).at_rate(self.rate)
+            if cached is not None and cached.error is None:
+                return cached if progressive else cached.wait()
+        snd = Sound.load(src, self.rate, progressive).at_rate(self.rate)
         if key is not None:
             self._cache[key] = snd
         return snd
 
-    def tone(self, freq=440.0, duration=0.2, wave='sine', volume=0.5, end_freq=None, attack=0.005, release=0.02):
-        return Sound.tone(freq, duration, wave, volume, end_freq, attack, release, self.rate)
+    def tone(self, freq=440.0, duration=0.2, wave='sine', volume=0.5, end_freq=None, attack=0.005, release=0.02,
+             progressive=True):
+        return Sound.tone(freq, duration, wave, volume, end_freq, attack, release, self.rate, progressive)
 
-    def melody(self, notes, wave='square', volume=0.4, beat=1.0, attack=0.005, release=0.03):
-        return Sound.melody(notes, wave, volume, beat, attack, release, self.rate)
+    def melody(self, notes, wave='square', volume=0.4, beat=1.0, attack=0.005, release=0.03, progressive=True):
+        return Sound.melody(notes, wave, volume, beat, attack, release, self.rate, progressive)
 
     def play(self, sound, volume=1.0, pan=0.0, loop=False, fade=0.0, on_end=None, speed=1.0, pitch=0.0, at=None,
              loop_start=None, loop_end=None):
@@ -1416,14 +1546,18 @@ class Mixer:
             gr = int(gain * (1.0 if pan >= 0 else 1.0 + pan))
             speed = v._speed
             snd = v._sound
+            ready = snd.done
             total = snd.frames
             ls, le = v._loop_frames(total)
+            fixed = ready or (v._loop_end is not None and int(round(v._loop_end * snd.rate)) <= total)
             n = 0
             while n < frames:
                 looping = total and (v._left is None or v._left > 1)
                 # while loops remain, a pass ends at the loop end; the final pass plays on to the end of the sound
                 limit = le if looping else total
                 if v._pos >= limit:
+                    if not ready and not (looping and fixed):
+                        break
                     completed.append(v)
                     if not looping:
                         v._finished = True
