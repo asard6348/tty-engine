@@ -163,7 +163,7 @@ fn layout(source: &RotateSource, turn: &Turn) -> Option<Layout> {
             let gy = (fy + 0.5 + 1e-7).floor() as i64;
             let wide = (fx - gx as f64) * aspect;
             let tall = fy - gy as f64;
-            (wide * wide + tall * tall, ri, ci, fx, fy, gx, gy)
+            (((wide * wide + tall * tall) * 1e9).round() / 1e9, ri, ci, fx, fy, gx, gy)
         })
         .collect();
     spots.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));

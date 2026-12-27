@@ -891,7 +891,7 @@ class transform(_change_callback, _lerpable, _keyed):
                 fy = cy + (u * mc + v * md)
                 gx = floor(fx + 0.5 + 1e-7)
                 gy = floor(fy + 0.5 + 1e-7)
-                spots.append((((fx - gx) * ASPECT) ** 2 + (fy - gy) ** 2, ri, ci, fx, fy, gx, gy))
+                spots.append((round(((fx - gx) * ASPECT) ** 2 + (fy - gy) ** 2, 9), ri, ci, fx, fy, gx, gy))
             spots.sort()
 
             placed = {}

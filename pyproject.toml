@@ -65,6 +65,7 @@ environment = { PATH = "$PATH:$HOME/.cargo/bin" }
 
 [tool.cibuildwheel.macos]
 archs = ["native"]
+environment = { MACOSX_DEPLOYMENT_TARGET = "10.12" }
 
 [tool.cibuildwheel.windows]
 archs = ["AMD64"]
