@@ -392,6 +392,20 @@ obj.discard()                 # remove it from the scene
 <details>
 <summary><b>Keyboard and mouse input</b></summary>
 
+`inp.gamepad(0)` returns the first controller, plugged in or not yet, and `inp.gamepads` lists the connected ones. Controllers are read on Linux (evdev) and Windows (XInput, without the guide button), not on macOS or over SSH, and are updated together with the rest of the input.
+
+```python
+pad = session.inp.gamepad()
+pad.onpress('a', lambda: pad.rumble(strong=1.0, weak=0.4, duration=0.2))
+pad.onrelease(None, lambda button: print(button))
+
+x, y = pad.left
+if pad.held('lb') or pad.rt > 0.2:
+    ship.physics.xvel += x
+```
+
+Buttons are `a b x y lb rb lt rt back start guide ls rs up down left right`, named by their position on an Xbox controller. `pad.left` and `pad.right` are `(x, y)` from -1 to 1 with up positive, `pad.lt` and `pad.rt` go from 0 to 1, and `pad.deadzone` (0.15) and `pad.threshold` (0.5, where a trigger counts as held) can be changed. `pad.rumble` returns whether it started, `pad.stoprumble()` ends it early, and `pad.connected` and `pad.name` tell what is plugged in. While the terminal is not focused, buttons are released, sticks read zero and rumble stops.
+
 `inp.enablecursor()` draws a cursor above every layer, for consoles without a pointer of their own, and returns it; `inp.disablecursor()` removes it. Clicks, motion and wheel steps arrive through `inp.onmouse`, `inp.mouse` and `inp.mouseheld` as usual. After the arrow keys or your code move the cursor, clicks land where it is until the real pointer moves. `inp.ttyactive` is true when the program runs on a Linux virtual console that is currently on screen.
 
 ```python

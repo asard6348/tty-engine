@@ -757,6 +757,7 @@ class inp():
         self._lock_home   = None
         self._seek        = None
         self._seek_kept   = True
+        self._pads        = None
         self._motion_kept = False
         self._moved       = [0.0, 0.0]
         self._text_cbs    = []
@@ -1440,6 +1441,8 @@ class inp():
             self._poll_seek(now)
         if self._lock:
             self._poll_lock()
+        if self._pads:
+            self._pads.update(now, self.focused or not self.wf)
         if self._interrupt:
             self._interrupt = False
             signal.raise_signal(signal.SIGINT)
@@ -1703,6 +1706,20 @@ class inp():
         from .cursor import ttyactive
         return ttyactive()
 
+    def _gamepads(self):
+        if self._pads is None:
+            from .gamepad import Gamepads
+            self._pads = Gamepads()
+            self._pads.update(time.monotonic(), self.focused or not self.wf)
+        return self._pads
+
+    def gamepad(self, index=0):
+        return self._gamepads().get(index)
+
+    @property
+    def gamepads(self):
+        return self._gamepads().connected()
+
     @property
     def cursor(self):
         return self._cursor
@@ -1818,6 +1835,9 @@ class inp():
         self._cleaned = True
         self.disablecursor()
         self.unlockmouse()
+        if self._pads:
+            self._pads.close()
+            self._pads = None
         if self._seek:
             self._seek.device.close()
             self._seek = None

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0c
+
+- New controller support: `inp.gamepad()` and `inp.gamepads` give buttons, sticks, triggers, press and release callbacks, and rumble, on Linux (evdev) and Windows (XInput).
+- Random window finding technique for virtual mouse cursor `inp.enablecursor()`.
+- Fixed `inp.ttyactive` bool so it is a property now
+
 ## 0.3.0b
 
 - New optional on-screen mouse cursor: `inp.enablecursor()`, drawn above every layer, moved by the terminal's mouse reports, GPM, evdev or bound keys. Its shape can be characters, coloured text or a sprite. `inp.lockmouse()` also holds it in place.
