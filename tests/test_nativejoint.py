@@ -1,3 +1,4 @@
+import importlib
 import unittest
 from unittest import mock
 
@@ -5,6 +6,8 @@ from ttyengine import scene as scene_mod
 from ttyengine.components.physics import physics
 
 from tests.test_engine import PARTS
+
+P = importlib.import_module("ttyengine.components.physics")
 
 
 def python_rule(self, transform):
@@ -37,6 +40,7 @@ def run(rule=None):
     return trace, len(jointed)
 
 
+@unittest.skipIf(P._nat_mod is None, "native extension not built")
 class NativeJointTests(unittest.TestCase):
     def test_jointed_bodies_match_python_physics(self):
         native, handled = run()
