@@ -124,7 +124,7 @@ jobs:
 
   test-wheels:
     needs: wheels
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
     permissions:
       contents: read
     strategy:
@@ -156,6 +156,7 @@ jobs:
 
       - name: Check that the native core is active
         shell: bash
+        working-directory: ${{ runner.temp }}
         run: python -c "import importlib; m = importlib.import_module('ttyengine.components.physics'); assert m._nat_mod is not None, 'native core missing'"
 
       - name: Run the tests against the installed wheel
