@@ -1481,7 +1481,9 @@ class physics(_change_callback, _lerpable, _keyed):
                 for s in (1, -1):
                     dx, dy = (s, 0) if ia == 0 else (0, s)
                     for obj2 in (self._blocked(dx, dy, pool=pool) if pool is None or pool else ()):
-                        p2 = obj2.physics
+                        p2 = getattr(obj2, 'physics', None)
+                        if p2 is None:
+                            continue
                         if self.scene.physics._solidaxes:
                             mine, theirs = self._visible(p2)
                         else:

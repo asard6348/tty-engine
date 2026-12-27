@@ -38,6 +38,24 @@ class CursorTests(unittest.TestCase):
         self.assertEqual(handler.mouse, (12, 10))
         handler.cleanup()
 
+    def test_click_stays_until_the_pointer_moves(self):
+        handler, cur = make(source='terminal', position=(5, 5))
+        seen = []
+        handler.onmouse('click', lambda x, y: seen.append((x, y)))
+        handler._handle_sgr(0, 30, 10, 'M')
+        self.assertEqual(seen[-1], (5, 5))
+        handler._handle_sgr(35, 31, 10, 'M')
+        self.assertEqual(cur.position, (31, 10))
+        cur._key('right', True)
+        cur._key('right', False)
+        handler._handle_sgr(0, 31, 10, 'M')
+        handler._handle_sgr(0, 31, 10, 'm')
+        handler._handle_x10(0, 31, 10)
+        self.assertEqual(seen[-2:], [(32, 10), (32, 10)])
+        handler._handle_sgr(0, 40, 12, 'M')
+        self.assertEqual(seen[-1], (40, 12))
+        handler.cleanup()
+
     def test_drawn_on_top_and_restores_cells(self):
         sc = scene.Scene()
         sc.canvas.width, sc.canvas.height = 20, 5

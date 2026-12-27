@@ -153,7 +153,8 @@ class Cursor:
         self._drawn = {}
         self._region = None
         left, top, width, height = self._bounds
-        self.moveto(*(position or (left + width // 2, top + height // 2)))
+        self._place(*(position or (left + width // 2, top + height // 2)))
+        self._detached = position is not None
         self.source, self._device = _open(source)
 
     def _screen(self):
@@ -211,6 +212,10 @@ class Cursor:
             self.keys.pop(action, None)
 
     def moveto(self, x, y):
+        self._detached = True
+        self._place(x, y)
+
+    def _place(self, x, y):
         left, top, width, height = self._bounds
         self._x = float(min(max(x, left), left + max(width, 1) - 1))
         self._y = float(min(max(y, top), top + max(height, 1) - 1))
@@ -248,17 +253,20 @@ class Cursor:
         self._inp._mouse_wheel += step
         self._fire('wheel', self._inp._mouse_wheel)
 
-    def _report(self, x, y):
+    def _report(self, x, y, motion):
         if self.source in ('gpm', 'evdev'):
             return None
         if self.locked:
             self._report_last = None
             return x, y
         last, self._report_last = self._report_last, (x, y)
+        if last == (x, y) or last is None and self._detached and not motion:
+            return self.position
+        self._detached = False
         if self.sensitivity == 1 or last is None:
-            self.moveto(x, y)
+            self._place(x, y)
         else:
-            self.move((x - last[0]) * self.sensitivity, (y - last[1]) * self.sensitivity)
+            self._place(self._x + (x - last[0]) * self.sensitivity, self._y + (y - last[1]) * self.sensitivity)
         return self.position
 
     def _key(self, name, down):
@@ -326,11 +334,14 @@ class Cursor:
                         held = self._inp._mouse_held
                         self._fire('move', min(held) if held else 3)
                     continue
+                if not dx and not dy:
+                    continue
                 before = self.position
                 if x is not None and self.sensitivity == 1:
-                    self.moveto(x, y)
+                    self._place(x, y)
                 else:
-                    self.move(dx * self.sensitivity, dy * self.sensitivity)
+                    self._place(self._x + dx * self.sensitivity, self._y + dy * self.sensitivity)
+                self._detached = False
                 self._moved(before)
             elif kind == 'wheel':
                 self._wheel(data)
@@ -390,7 +401,7 @@ class Cursor:
         region = tuple(region)
         moved, self._region = region != self._region, region
         self._bounds = region
-        self.moveto(self._x, self._y)
+        self._place(self._x, self._y)
         cells = self._cells(time.monotonic())
         if not frame and not moved and cells == self._drawn:
             return frame

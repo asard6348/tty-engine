@@ -1364,7 +1364,7 @@ class inp():
 
     def _handle_sgr(self, btn, x, y, action):
         if self._cursor is not None:
-            found = self._cursor._report(x, y)
+            found = self._cursor._report(x, y, btn & 96 == 32)
             if found is None:
                 return
             x, y = found
@@ -1390,7 +1390,7 @@ class inp():
 
     def _handle_x10(self, b, x, y):
         if self._cursor is not None:
-            found = self._cursor._report(x, y)
+            found = self._cursor._report(x, y, b & 96 == 32)
             if found is None:
                 return
             x, y = found
