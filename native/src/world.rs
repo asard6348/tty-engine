@@ -142,12 +142,14 @@ pub struct Body {
     sides: [bool; 4],
     depenskip: i64,
     stamp: u64,
+    jointed: bool,
 }
 
 impl Body {
     fn empty() -> Body {
         Body {
             live: false,
+            jointed: false,
             solid: false,
             phantom: false,
             dynamic: false,
@@ -213,6 +215,7 @@ pub struct World {
     touched: Vec<u32>,
     remember: bool,
     callout: Option<Py<PyAny>>,
+    seam: Option<Py<PyAny>>,
     asked: std::cell::RefCell<Map<(u32, u32), bool>>,
 }
 
@@ -470,6 +473,18 @@ impl World {
         self.bodies[s as usize].avel = v;
     }
 
+    fn seamed(&self, a: u32, b: u32) -> Res<()> {
+        if !self.bodies[a as usize].jointed || !self.bodies[b as usize].jointed {
+            return Ok(());
+        }
+        let f = self.seam.as_ref().ok_or(Bail)?;
+        let linked = Python::with_gil(|py| f.call1(py, (a, b)).and_then(|v| v.bind(py).is_truthy()));
+        match linked {
+            Ok(false) => Ok(()),
+            _ => Err(Bail),
+        }
+    }
+
     fn ghosted(&self, a: u32, b: u32) -> Res<bool> {
         let (ba, bb) = (&self.bodies[a as usize], &self.bodies[b as usize]);
         if !ba.ok || ba.ghost_call || bb.ghost_call {
@@ -480,6 +495,9 @@ impl World {
         }
         if ba.ghost_ask || bb.ghost_ask {
             if let Some(known) = self.asked.borrow().get(&(a, b)) {
+                if !*known {
+                    self.seamed(a, b)?;
+                }
                 return if *known || bb.ok { Ok(*known) } else { Err(Bail) };
             }
             let f = match &self.callout {
@@ -494,9 +512,13 @@ impl World {
                 Err(_) => Err(Bail),
             })?;
             self.asked.borrow_mut().insert((a, b), verdict);
+            if !verdict {
+                self.seamed(a, b)?;
+            }
             return if verdict || bb.ok { Ok(verdict) } else { Err(Bail) };
         }
         if bb.ok {
+            self.seamed(a, b)?;
             Ok(false)
         } else {
             Err(Bail)
@@ -1019,6 +1041,9 @@ impl World {
             self.remember = true;
             return Ok(());
         }
+        if self.bodies[s as usize].jointed {
+            return Err(Bail);
+        }
         let mut pick = found[0];
         for f in &found[1..] {
             if f.1 > pick.1 {
@@ -1405,8 +1430,13 @@ impl World {
             touched: Vec::new(),
             remember: false,
             callout: None,
+            seam: None,
             asked: std::cell::RefCell::new(Map::default()),
         }
+    }
+
+    fn set_seam(&mut self, f: Option<Py<PyAny>>) {
+        self.seam = f;
     }
 
     fn set_callout(&mut self, f: Option<Py<PyAny>>) {
@@ -1436,7 +1466,7 @@ impl World {
 
     #[pyo3(signature = (slot, state, spans=None, ghosts=Vec::new()))]
     fn sync(&mut self, slot: u32, state: Vec<f64>, spans: Option<Vec<(i64, Vec<(i64, i64)>)>>, ghosts: Vec<u32>) -> PyResult<()> {
-        if state.len() != 27 || slot as usize >= self.bodies.len() {
+        if state.len() != 28 || slot as usize >= self.bodies.len() {
             return Err(PyValueError::new_err("bad state"));
         }
         self.ix_remove(slot);
@@ -1471,6 +1501,7 @@ impl World {
         b.quiet = state[24] != 0.0;
         b.ghost_call = state[25] != 0.0;
         b.ghost_ask = state[26] != 0.0;
+        b.jointed = state[27] != 0.0;
         b.ghosts = ghosts;
         let fresh = rel.is_some();
         if let Some(r) = rel {

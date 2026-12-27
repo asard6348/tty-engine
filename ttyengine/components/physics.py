@@ -164,6 +164,7 @@ class physics(_change_callback, _lerpable, _keyed):
             if '_nat_world' not in sc.__dict__:
                 sc._nat_world = _nat_mod.World()
                 sc._nat_world.set_callout(_nat_callout(weakref.ref(sc)))
+                sc._nat_world.set_seam(_nat_seam(weakref.ref(sc)))
                 sc._nat_dirty = set()
                 sc._nat_slots = {}
                 sc._nat_ids = {}
@@ -1512,11 +1513,17 @@ class physics(_change_callback, _lerpable, _keyed):
         t = self.t
         mass = self._mass
         return (len(self.gravity) == 2
-                and getattr(self.obj, 'joint', None) is None and len(t._onchangecb) == 1
+                and self._nat_watched(t)
                 and self._ncbs[0] in t._onchangecb
                 and not self._onchangecb and not any(self._ev)
                 and isinstance(mass, (int, float)) and mass > 0 and self.precision > 0
                 and -_NAT_LIMIT < t.x < _NAT_LIMIT and -_NAT_LIMIT < t.y < _NAT_LIMIT)
+
+    def _nat_watched(self, t):
+        jt = getattr(self.obj, 'joint', None)
+        if jt is None:
+            return len(t._onchangecb) == 1
+        return len(t._onchangecb) == 2 and jt._pcb in t._onchangecb
 
     def _nsync(self, w):
         sc = self.scene
@@ -1576,6 +1583,7 @@ class physics(_change_callback, _lerpable, _keyed):
             g[0] if ok else 0.0, g[1] if ok else 0.0, t.aspect,
             self._xvel, self._yvel, self._avel, t.x, t.y, ox, oy, self._depenskip,
             0.0 if self._touch_callbacks else 1.0, 1.0 if calls else 0.0, 1.0 if asks else 0.0,
+            0.0 if getattr(obj, 'joint', None) is None else 1.0,
         ], send, mates)
 
     def _nat_apply(self, writes, extra, touched):
@@ -1878,6 +1886,14 @@ def _keep(old, new):
     if type(old) is int and new == new and abs(new) < 1e15 and new == int(new):
         return int(new)
     return new
+
+
+def _nat_seam(ref):
+    def seam(sa, sb):
+        slots = ref()._nat_slots
+        edge = slots[sa].obj.joint._edges.get(id(slots[sb].obj))
+        return edge is not None and edge.alive and edge.colliding
+    return seam
 
 
 def _nat_callout(ref):
