@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `styler.model` also reads glTF (`.glb`, `.gltf`) with colours and textures, STL, PLY and OFF, takes a file's bytes, and has a new `up=` argument.
 - Faster projected (3D) scenes, most of all with dimmed `ambient` light or a model zoomed far out; the native core now lets other Python threads run while it draws large projected models or rotates large sprites.
 - New `textinput` component: a drawn cursor with a custom symbol and colour, shell-style line editing for a single line, and text editor behaviour with `multiline`.
 - New `inp.lockmouse()`, `unlockmouse()` and `mouselocked`, which `mousedelta()` follows, and `inp.ontext` for typed text.

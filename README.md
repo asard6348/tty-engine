@@ -816,7 +816,7 @@ if hit:
     pen.down(hit.point)
 ```
 
-**Models.** `session.styler.model('ship.obj', size=20)` turns a Wavefront OBJ file into a sprite of cells. `filled=True` fills closed models, `color=` overrides the `.mtl` diffuse colours, and `char=` picks the cell character. Textures are not read.
+**Models.** `session.styler.model('ship.glb', size=20)` turns a 3D model into a sprite of cells. It reads glTF 2 (`.glb` and `.gltf`, with node transforms, skins in their bind pose, material and vertex colours and base colour textures), Wavefront OBJ (with `.mtl` diffuse colours), STL, PLY and OFF, from a path or from the file's bytes. `filled=True` fills closed models, `color=` overrides the model's colours, `char=` picks the cell character and `up='z'` stands up models whose up axis is `z`, common for STL. Animations, morph targets, OBJ textures and Draco or meshopt compression are not supported.
 
 **Camera collision and pathfinding.**
 

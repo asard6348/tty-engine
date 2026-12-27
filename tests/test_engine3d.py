@@ -1,4 +1,6 @@
 import os
+import json
+import struct
 import unittest
 
 os.environ.setdefault("COLUMNS", "100")
@@ -6,6 +8,7 @@ os.environ.setdefault("LINES", "40")
 
 from test_holefill import depths
 from test_projection import make_scene, shown
+from ttyengine import mesh
 from ttyengine.ascii_styler import Shapes, Styler
 
 CUBE = '''
@@ -114,6 +117,46 @@ class SolidAxisTests(unittest.TestCase):
             self.assertEqual(body.transform.x, 4)
             self.assertLessEqual(body.transform.z, -3)
         self.assertGreater(body.transform.z, -3.1)
+
+
+def triangle_glb(material, extensions=()):
+    points = struct.pack('<9f', 0, 0, 0, 4, 0, 0, 0, 4, 0)
+    doc = {'asset': {'version': '2.0'}, 'extensionsRequired': list(extensions),
+           'buffers': [{'byteLength': len(points)}],
+           'bufferViews': [{'buffer': 0, 'byteLength': len(points)}],
+           'accessors': [{'bufferView': 0, 'componentType': 5126, 'count': 3, 'type': 'VEC3'}],
+           'materials': [material],
+           'meshes': [{'primitives': [{'attributes': {'POSITION': 0}, 'material': 0}]}],
+           'nodes': [{'mesh': 0, 'scale': [1, 2, 1]}], 'scenes': [{'nodes': [0]}]}
+    text = json.dumps(doc).encode()
+    text += b' ' * (-len(text) % 4)
+    body = struct.pack('<II', len(text), 0x4E4F534A) + text + struct.pack('<II', len(points), 0x004E4942) + points
+    return struct.pack('<4sII', b'glTF', 2, 12 + len(body)) + body
+
+
+class ModelFormatTests(unittest.TestCase):
+    RED = {'pbrMetallicRoughness': {'baseColorFactor': [1, 0, 0, 1]}}
+
+    def test_glb_applies_node_transforms_and_colors(self):
+        points, faces = mesh.parse(triangle_glb(self.RED))
+        self.assertEqual(points[2], (0, 8, 0))
+        self.assertEqual(faces[0][3], (255, 0, 0))
+
+    def test_compressed_glb_is_refused(self):
+        with self.assertRaises(ValueError):
+            mesh.parse(triangle_glb(self.RED, ['KHR_draco_mesh_compression']))
+
+    def test_stl_ply_and_off_read_the_same_triangle(self):
+        stl = bytes(80) + struct.pack('<I12fH', 1, 0, 0, 1, 0, 0, 0, 4, 0, 0, 0, 4, 0, 0)
+        head = ('ply\nformat binary_little_endian 1.0\nelement vertex 3\nproperty float x\nproperty float y\n'
+                'property float z\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n')
+        ply = head.encode() + struct.pack('<9fB3i', 0, 0, 0, 4, 0, 0, 0, 4, 0, 3, 0, 1, 2)
+        off = 'OFF\n3 1 0\n0 0 0\n4 0 0\n0 4 0\n3 0 1 2\n'
+        for source in (stl, ply, off):
+            points, faces = mesh.parse(source)
+            self.assertEqual(points, [(0, 0, 0), (4, 0, 0), (0, 4, 0)])
+            self.assertEqual(faces[0][:3], (0, 1, 2))
+            self.assertGreater(len(Styler.model(source, size=8, up='z')), 0)
 
 
 if __name__ == '__main__':

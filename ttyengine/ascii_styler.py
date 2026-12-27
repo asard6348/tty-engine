@@ -104,9 +104,9 @@ def _rgb(color):
 
 class _Models:
     @staticmethod
-    def model(source, size=16, char='█', color=None, filled=False, aspect=0.5):
+    def model(source, size=16, char='█', color=None, filled=False, aspect=0.5, up='y'):
         from . import mesh
-        return mesh.load(source, size, char, color, filled, aspect)
+        return mesh.load(source, size, char, color, filled, aspect, up)
 
 
 class Styler(_Models):
