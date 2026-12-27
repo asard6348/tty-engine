@@ -817,6 +817,7 @@ NAMES = frozenset((
     '_shadows',
     '_shape',
     '_shape_stats',
+    '_shift',
     '_shifted',
     '_short',
     '_shorts',

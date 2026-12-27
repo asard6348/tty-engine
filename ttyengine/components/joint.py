@@ -1,9 +1,16 @@
-import math, collections.abc
+import math, os, collections.abc
 from .. import axes as _ax
 from .shared import _argslen, _wrap
 from .inherit import _keyed, _lerpable
 from .transform import transform
 from .physics import physics
+
+try:
+    from .. import _native as _nat
+except ImportError:
+    _nat = None
+if os.environ.get('TTYENGINE_PURE'):
+    _nat = None
 
 def _sequence(value):
     return value if isinstance(value, (list, tuple)) else tuple(value)
@@ -1135,7 +1142,6 @@ class joint(_lerpable, _keyed):
             return False
         t = self.t
         p = getattr(self.obj, 'physics', None)
-        solid = p is not None and p.dynamic and p.solid and not p.phantom and not p.hitbox
         turn = _wrap(angle - t.rotation)
         step = 0 if self._spun is None else _wrap(angle - self._spun)
         self._spun = angle
@@ -1145,6 +1151,13 @@ class joint(_lerpable, _keyed):
                 p.avel = want
         if abs(turn) < 1e-6:
             return False
+        self._turn(angle)
+        return True
+
+    def _turn(self, angle):
+        t = self.t
+        p = getattr(self.obj, 'physics', None)
+        solid = p is not None and p.dynamic and p.solid and not p.phantom and not p.hitbox
         t.rotation = angle
         if solid and p.overlaps():
             physics._running += 1
@@ -1152,9 +1165,12 @@ class joint(_lerpable, _keyed):
                 p._depenetrate()
             finally:
                 physics._running -= 1
-        return True
 
     def _fix(self, edge, near, far, motor, strict):
+        if _nat is not None:
+            done = _nat.joint_fix(self, edge, near, far, motor, strict)
+            if done is not None:
+                return done
         ex, ey, dist = edge.error(motor)
         f = edge.follower
         if strict and f.durability and dist > f.durability:
@@ -1162,19 +1178,25 @@ class joint(_lerpable, _keyed):
             return False
         moved = False
         if ex or ey:
-            mover = far if far.movable else near
-            other = near if mover is far else far
-            if mover.movable:
-                dx, dy = (ex, ey) if mover is f else (-ex, -ey)
-                mover._relax(other, dx, dy)
-                gx, gy = mover._move(dx, dy)
-                moved = True
-                rx, ry = dx - gx, dy - gy
-                if other.movable and (rx or ry) and math.hypot(rx * self.t.aspect, ry) > 1e-6:
-                    other._relax(mover, -rx, -ry)
-                    other._move(-rx, -ry)
+            moved = self._shift(edge, near, far, ex, ey)
         if f._orient(edge):
             moved = True
+        return moved
+
+    def _shift(self, edge, near, far, ex, ey):
+        f = edge.follower
+        moved = False
+        mover = far if far.movable else near
+        other = near if mover is far else far
+        if mover.movable:
+            dx, dy = (ex, ey) if mover is f else (-ex, -ey)
+            mover._relax(other, dx, dy)
+            gx, gy = mover._move(dx, dy)
+            moved = True
+            rx, ry = dx - gx, dy - gy
+            if other.movable and (rx or ry) and math.hypot(rx * self.t.aspect, ry) > 1e-6:
+                other._relax(mover, -rx, -ry)
+                other._move(-rx, -ry)
         return moved
 
     def _settle(self, motor=False, strict=True, stamp=None):
