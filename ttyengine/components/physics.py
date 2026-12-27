@@ -1675,7 +1675,7 @@ class physics(_change_callback, _lerpable, _keyed):
     def _nat_tail(self, sc):
         before = _CB[0]
         degrees = self.avel / self.mass
-        aborted = bool(degrees) and self._rotate(degrees)
+        aborted = bool(degrees) and self._rotate(degrees, True)
         if _CB[0] != before:
             _nat_check(sc)
         if aborted:
@@ -1731,7 +1731,7 @@ class physics(_change_callback, _lerpable, _keyed):
             return 0
         return 1 if getattr(obj2, 'physics', None) is not obj2p else 2
 
-    def _rotate(self, degrees):
+    def _rotate(self, degrees, stepping=False):
         quantum = self.scene.physics._rotationstep
         if quantum:
             total = self._racc + degrees
@@ -1764,7 +1764,7 @@ class physics(_change_callback, _lerpable, _keyed):
             remaining -= 1
             before = self.t.rotation
             self.t.rotation = before + da
-            hit = self.overlaps() if check and not self._nat_clear() else None
+            hit = self.overlaps() if check and not (stepping and not remaining and self._nat_clear()) else None
             if not hit:
                 continue
             for obj2, intersection in list(hit.items()):

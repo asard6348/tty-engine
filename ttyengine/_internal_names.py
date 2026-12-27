@@ -247,6 +247,7 @@ NAMES = frozenset((
     '_field',
     '_find',
     '_findcomp',
+    '_finish',
     '_finished',
     '_finishfade',
     '_fire',

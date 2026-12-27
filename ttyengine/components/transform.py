@@ -6,6 +6,7 @@ from ..exact import Dec as _Dec
 from .. import ansi
 from .. import axes as _ax
 from .. import cells as _cells
+from .. import loading as _loading
 from .. import orient as _orient
 from .. import sprite as _sprite
 from ..ascii_styler import alphamark
@@ -231,6 +232,9 @@ class transform(_change_callback, _lerpable, _keyed):
         return self._sprite
     @sprite.setter
     def sprite(self, value):
+        if isinstance(value, _loading.Loading):
+            value.attach(self.obj)
+            return
         if value is not None and not isinstance(value, _sprite.sprite):
             raise TypeError('sprite must be a sprite or None')
         old = self._sprite
@@ -435,6 +439,9 @@ class transform(_change_callback, _lerpable, _keyed):
         return self._text
     @text.setter
     def text(self, value):
+        if isinstance(value, _loading.Loading):
+            value.attach(self.obj)
+            return
         old = self._text
         self._anim = None
         ctext = self.scene.recomp.sub('', value)

@@ -7,7 +7,7 @@
 - The joint solver's link math runs in the native core, with the same results; on its own it makes no measurable speed difference.
 - Faster drawing of unlit 2D scenes while objects are created and discarded: the native copy of the scene is updated in place instead of being thrown away.
 - Faster rotating bodies with the native core: it checks for overlaps after a turn, and Python looks only when something touches.
-- `styler.model` and `styler.image` take `progressive=True` to show the result while it is built, on a thread with the native core and a few milliseconds per frame without it.
+- `styler.model` and `styler.image` show their result while it is built, on a thread with the native core and a few milliseconds per frame without it. They return a loader that `create()`, `transform.text`, `transform.sprite`, `styler.scale` and `styler.rotate` accept; `progressive=False` returns the finished text or sprite as before.
 - Much faster JPEG decoding with the native core.
 - `styler.model` also reads glTF (`.glb`, `.gltf`) with colours and textures, STL, PLY and OFF, takes a file's bytes, and has a new `up=` argument.
 - Faster projected (3D) scenes, most of all with dimmed `ambient` light or a model zoomed far out; the native core now lets other Python threads run while it draws large projected models or rotates large sprites.

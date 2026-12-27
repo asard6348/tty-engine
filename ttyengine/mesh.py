@@ -126,7 +126,7 @@ def _made(cells, box, partial):
     return _sprite.direct(dict(cells), tuple(counts), flat, tuple(counts) if partial else None)
 
 
-def load(source, size=16, char='█', color=None, filled=False, aspect=0.5, up='y', progressive=False):
+def load(source, size=16, char='█', color=None, filled=False, aspect=0.5, up='y', progressive=True):
     if up not in ('y', 'z'):
         raise ValueError("up must be 'y' or 'z'")
     points, faces = parse(source)

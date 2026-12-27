@@ -421,8 +421,8 @@ class StylerImageTests(unittest.TestCase):
             outputs = []
             for size in ((10, 5), (300, 100)):
                 with mock.patch("shutil.get_terminal_size", return_value=os.terminal_size(size)):
-                    outputs.append(ascii_styler.image(path, shades=" #", color=False))
-            small = ascii_styler.image(os.path.join(folder, "white.ppm"), shades=" #", color=False)
+                    outputs.append(ascii_styler.image(path, shades=" #", color=False, progressive=False))
+            small = ascii_styler.image(os.path.join(folder, "white.ppm"), shades=" #", color=False, progressive=False)
         self.assertEqual(outputs[0], outputs[1])
         self.assertEqual(outputs[0], small)
         lines = outputs[0].split("\n")
@@ -434,7 +434,7 @@ class StylerImageTests(unittest.TestCase):
             path = os.path.join(folder, "tiny.ppm")
             with open(path, "wb") as f:
                 f.write(b"P6\n8 4\n255\n" + b"\xff" * (8 * 4 * 3))
-            lines = ascii_styler.image(path, shades=" #", color=False).split("\n")
+            lines = ascii_styler.image(path, shades=" #", color=False, progressive=False).split("\n")
         self.assertEqual((len(lines[0]), len(lines)), (8, 2))
 
     @staticmethod
@@ -460,9 +460,9 @@ class StylerImageTests(unittest.TestCase):
     def test_bgcolor_fills_every_cell_and_blends_transparency(self):
         with tempfile.TemporaryDirectory() as folder:
             path = self.rgba_png(folder, [(255, 255, 255, 255), (255, 255, 255, 0)])
-            plain = ascii_styler.image(path, width=2, height=1, shades=" #", color=False)
-            filled = ascii_styler.image(path, width=2, height=1, shades=" #", color=False, bgcolor=(10, 20, 30))
-            lit = ascii_styler.image(path, width=2, height=1, shades=" #", color=False, bgcolor="white")
+            plain = ascii_styler.image(path, width=2, height=1, shades=" #", color=False, progressive=False)
+            filled = ascii_styler.image(path, width=2, height=1, shades=" #", color=False, bgcolor=(10, 20, 30), progressive=False)
+            lit = ascii_styler.image(path, width=2, height=1, shades=" #", color=False, bgcolor="white", progressive=False)
         self.assertEqual(plain, "#")
         self.assertEqual(filled, ansi.bg(10, 20, 30) + "# " + ansi.RESET)
         self.assertNotIn(ansi.bg(10, 20, 30), plain)
@@ -471,14 +471,14 @@ class StylerImageTests(unittest.TestCase):
     def test_bgcolor_with_color_keeps_pixel_colors(self):
         with tempfile.TemporaryDirectory() as folder:
             path = self.rgba_png(folder, [(200, 100, 50, 255)])
-            out = ascii_styler.image(path, width=1, height=1, shades="#", color=True, bgcolor="blue")
+            out = ascii_styler.image(path, width=1, height=1, shades="#", color=True, bgcolor="blue", progressive=False)
         self.assertEqual(out, ansi.bg(36, 114, 200) + ansi.fg(200, 100, 50) + "#" + ansi.RESET)
 
     def test_bgcolor_rejects_unknown_colors(self):
         with tempfile.TemporaryDirectory() as folder:
             path = self.rgba_png(folder, [(0, 0, 0, 255)])
             with self.assertRaises(ValueError):
-                ascii_styler.image(path, bgcolor="nope")
+                ascii_styler.image(path, bgcolor="nope", progressive=False)
 
 
 class FakeClock:
@@ -865,7 +865,7 @@ class RegressionTests(unittest.TestCase):
             with open(path, "wb") as f:
                 f.write(b"P6\n2 2\n255\n" + bytes(12))
             with self.assertRaises(ValueError):
-                ascii_styler.image(path, height=2, aspect=0)
+                ascii_styler.image(path, height=2, aspect=0, progressive=False)
 
     def test_default_precision_is_half_a_cell(self):
         _, sc = make_scene()

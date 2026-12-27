@@ -35,8 +35,8 @@ def block(sc, size, x, y, z=0):
 
 class ModelAndPathTests(unittest.TestCase):
     def test_obj_model_becomes_a_shell_or_solid(self):
-        shell = Styler.model(CUBE, size=8)
-        full = Styler.model(CUBE, size=8, filled=True)
+        shell = Styler.model(CUBE, size=8, progressive=False)
+        full = Styler.model(CUBE, size=8, filled=True, progressive=False)
         self.assertEqual(shell.size[2], 8)
         self.assertGreater(len(full), len(shell))
 
@@ -156,7 +156,7 @@ class ModelFormatTests(unittest.TestCase):
             points, faces = mesh.parse(source)
             self.assertEqual(points, [(0, 0, 0), (4, 0, 0), (0, 4, 0)])
             self.assertEqual(faces[0][:3], (0, 1, 2))
-            self.assertGreater(len(Styler.model(source, size=8, up='z')), 0)
+            self.assertGreater(len(Styler.model(source, size=8, up='z', progressive=False)), 0)
 
 
 if __name__ == '__main__':

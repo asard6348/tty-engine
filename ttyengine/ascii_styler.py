@@ -105,7 +105,7 @@ def _rgb(color):
 
 class _Models:
     @staticmethod
-    def model(source, size=16, char='█', color=None, filled=False, aspect=0.5, up='y', progressive=False):
+    def model(source, size=16, char='█', color=None, filled=False, aspect=0.5, up='y', progressive=True):
         from . import mesh
         return mesh.load(source, size, char, color, filled, aspect, up, progressive)
 
@@ -331,7 +331,7 @@ class Styler(_Models):
 
     @staticmethod
     def image(path, width=None, height=None, shades=DEFAULT_SHADES, aspect=0.5, color=None, bgcolor=None,
-              progressive=False):
+              progressive=True):
         if not shades:
             raise ValueError("shades must not be empty")
         if aspect <= 0:
@@ -455,6 +455,8 @@ class Styler(_Models):
 
     @staticmethod
     def rotate(source, xrotation=0, yrotation=0, zrotation=0, turns=None, aspect=0.5):
+        if isinstance(source, _loading.Loading):
+            return source.map(lambda value: Styler.rotate(value, xrotation, yrotation, zrotation, turns, aspect))
         planes = []
         if zrotation % 360:
             rad = math.radians(-zrotation)
@@ -475,6 +477,8 @@ class Styler(_Models):
     @staticmethod
     def scale(text, x, y=None, *depth, **named):
         y = x if y is None else y
+        if isinstance(text, _loading.Loading):
+            return text.map(lambda value: Styler.scale(value, x, y, *depth, **named))
         if not (math.isfinite(x) and math.isfinite(y)) or x <= 0 or y <= 0:
             raise ValueError('scale factors must be finite and positive')
         if isinstance(text, _sprite.sprite):

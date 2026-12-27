@@ -3,6 +3,8 @@ import threading
 import time
 import weakref
 
+from . import cells as _cells
+
 try:
     from . import _native as _nat
 except ImportError:
@@ -97,12 +99,66 @@ class Loading:
         return finished
 
     def wait(self):
+        self._finish()
+        self._apply()
+        return self.value
+
+    def _finish(self):
         if self._thread is not None:
             self._thread.join()
         else:
             self._run()
+
+    def map(self, change):
+        return _Mapped(self, change)
+
+
+class _Mapped(Loading):
+    def __init__(self, source, change):
+        self.kind = source.kind
+        self._source = source
+        self._change = change
+        self._seen = None
+        self._due = 0.0
+        self._targets = []
+        value = self._latest[1]
+        self.size = value.size if self.kind == 'sprite' else self._extent(value)
+
+    @staticmethod
+    def _extent(text):
+        rows = _cells.parse(text)
+        return (max([len(row) for row in rows] or [0]), len(rows))
+
+    @property
+    def _latest(self):
+        done = self._source._done
+        version, value = self._source._latest
+        now = time.perf_counter()
+        if self._seen is None or (version != self._seen and (done or now >= self._due)):
+            self._value = self._change(value)
+            self._seen = version
+            spent = time.perf_counter() - now
+            self._due = now + max(EVERY, spent * 5)
+        return (self._seen, self._value)
+
+    @property
+    def _done(self):
+        return self._source._done and self._seen == self._source._latest[0]
+
+    @property
+    def _error(self):
+        return self._source._error
+
+    def _step(self, deadline):
+        source = self._source
+        if source._thread is None and not source._done:
+            source._run(deadline)
+        finished = source._done
         self._apply()
-        return self.value
+        return finished
+
+    def _finish(self):
+        self._source._finish()
 
 
 def advance(scene):

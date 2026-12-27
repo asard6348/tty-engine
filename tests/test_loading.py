@@ -12,7 +12,7 @@ CUBE = '\n'.join(['v %d %d %d' % (x, y, z) for x in (0, 1) for y in (0, 1) for z
 class LoadingTests(unittest.TestCase):
     def test_model_has_its_size_at_once_and_ends_like_the_blocking_one(self):
         for filled in (False, True):
-            plain = Styler.model(CUBE, size=12, filled=filled)
+            plain = Styler.model(CUBE, size=12, filled=filled, progressive=False)
             load = Styler.model(CUBE, size=12, filled=filled, progressive=True)
             self.assertEqual(load.size, plain.size)
             sc = scene_mod.Scene()
@@ -29,7 +29,7 @@ class LoadingTests(unittest.TestCase):
             path = os.path.join(folder, 'a.ppm')
             with open(path, 'wb') as f:
                 f.write(b'P6 16 16 255\n' + bytes([200, 100, 50]) * 256)
-            plain = Styler.image(path, width=8)
+            plain = Styler.image(path, width=8, progressive=False)
             load = Styler.image(path, width=8, progressive=True)
         self.assertEqual(load.size, (8, 4))
         sc = scene_mod.Scene()
@@ -42,6 +42,22 @@ class LoadingTests(unittest.TestCase):
                 break
         self.assertEqual(sc._loads, [])
         self.assertEqual(load.value, plain)
+
+
+class LoadingConsumerTests(unittest.TestCase):
+    def test_progressive_is_the_default(self):
+        load = Styler.model(CUBE, size=12)
+        self.assertEqual(load.wait().spec, Styler.model(CUBE, size=12, progressive=False).spec)
+
+    def test_scale_rotate_and_assignment_take_a_loader(self):
+        plain = Styler.model(CUBE, size=12, progressive=False)
+        scene = scene_mod.Scene()
+        obj = scene.obj().create('#', 0, 0)
+        load = Styler.rotate(Styler.scale(Styler.model(CUBE, size=12), 2), yrotation=30)
+        obj.transform.sprite = load
+        wanted = Styler.rotate(Styler.scale(plain, 2), yrotation=30)
+        self.assertEqual(load.wait().spec, wanted.spec)
+        self.assertEqual(obj.transform.sprite.spec, wanted.spec)
 
 
 if __name__ == '__main__':

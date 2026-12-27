@@ -50,7 +50,7 @@ class MergeTests(unittest.TestCase):
     def test_textured_sprites_merge_into_one_sprite(self):
         with tempfile.TemporaryDirectory() as directory:
             path = png_file(directory, 8, 4, lambda x, y: (200, 40 * y, 255 - 30 * x))
-            texture = Styler.image(path, width=8, shades='#', color=True)
+            texture = Styler.image(path, width=8, shades='#', color=True, progressive=False)
         flat = Styler.rotate(texture, xrotation=0)
         wall = Styler.rotate(texture, yrotation=90)
         slant = Styler.rotate(texture, yrotation=45)
