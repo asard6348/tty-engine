@@ -2,6 +2,13 @@ import os, re, struct, subprocess, zlib
 from array import array
 from math import cos, pi, sqrt
 
+try:
+    from ._native import jpeg as _jpeg_native
+except ImportError:
+    _jpeg_native = None
+if os.environ.get('TTYENGINE_PURE'):
+    _jpeg_native = None
+
 
 class ImageError(ValueError):
     pass
@@ -730,6 +737,11 @@ def _jpeg_plane(c):
 
 
 def _jpeg(data):
+    found = _jpeg_native(bytes(data)) if _jpeg_native is not None else None
+    return found if found is not None else _jpeg_python(data)
+
+
+def _jpeg_python(data):
     qts = {}
     dcs = {}
     acs = {}

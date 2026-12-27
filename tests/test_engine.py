@@ -1,3 +1,4 @@
+import base64
 import io
 import math
 import random
@@ -256,6 +257,36 @@ class InputTests(unittest.TestCase):
         signal.signal(signal.SIGINT, signal.SIG_IGN)
         self.feed("\x1b[99;5u")
         self.inp.update()
+
+
+JPEGS = (
+    (
+        '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABQODxIPDRQSEBIXFRQYHjIhHhwcHj0sLiQySUBMS0dARkVQWnNiUFVtVkVGZIhlbXd7'
+        'gYKBTmCNl4x9lnN+gXz/2wBDARUXFx4aHjshITt8U0ZTfHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8'
+        'fHx8fHx8fHz/wAARCAAQABgDASIAAhEBAxEB/8QAFwAAAwEAAAAAAAAAAAAAAAAAAAQFBv/EABcQAAMBAAAAAAAAAAAAAAAAAAAD'
+        'BGH/xAAWAQEBAQAAAAAAAAAAAAAAAAADAgX/xAAZEQACAwEAAAAAAAAAAAAAAAAAAgEDBCH/2gAMAwEAAhEDEQA/AM8qPBxUeFNU'
+        'eDao8JVwaNZNVHgF5UeAPDmumvh//9k='
+    ),
+    (
+        '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABQODxIPDRQSEBIXFRQYHjIhHhwcHj0sLiQySUBMS0dARkVQWnNiUFVtVkVGZIhlbXd7'
+        'gYKBTmCNl4x9lnN+gXz/2wBDARUXFx4aHjshITt8U0ZTfHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8'
+        'fHx8fHx8fHz/wgARCAAQABgDASIAAhEBAxEB/8QAFwAAAwEAAAAAAAAAAAAAAAAAAAMEBf/EABYBAQEBAAAAAAAAAAAAAAAAAAIB'
+        'BP/aAAwDAQACEAMQAAABznVNgmLx6//EABYQAAMAAAAAAAAAAAAAAAAAAAABAv/aAAgBAQABBQJQKBQKBQKD/8QAFxEAAwEAAAAA'
+        'AAAAAAAAAAAAAAEDAv/aAAgBAwEBPwHFRVP/xAAWEQEBAQAAAAAAAAAAAAAAAAAAARH/2gAIAQIBAT8Bla//xAAUEAEAAAAAAAAA'
+        'AAAAAAAAAAAg/9oACAEBAAY/Al//xAAUEAEAAAAAAAAAAAAAAAAAAAAg/9oACAEBAAE/IUAB/9oADAMBAAIAAwAAABDT/wD/xAAV'
+        'EQEBAAAAAAAAAAAAAAAAAAAAIf/aAAgBAwEBPxBzf//EABURAQEAAAAAAAAAAAAAAAAAAAAB/9oACAECAQE/EDH/xAAVEAEBAAAA'
+        'AAAAAAAAAAAAAAAAYf/aAAgBAQABPxCSSSSST//Z'
+    ),
+)
+
+
+@unittest.skipIf(image_reader._jpeg_native is None, 'native core unavailable')
+class NativeJpegTests(unittest.TestCase):
+    def test_native_decoder_matches_python(self):
+        for text in JPEGS:
+            data = base64.b64decode(text)
+            self.assertEqual(image_reader._jpeg_native(data), image_reader._jpeg_python(data))
+        self.assertIsNone(image_reader._jpeg_native(b'\xff\xd8\xff\xd9'))
 
 
 class ImageTests(unittest.TestCase):

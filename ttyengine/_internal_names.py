@@ -388,6 +388,7 @@ NAMES = frozenset((
     '_jpeg_block',
     '_jpeg_lut',
     '_jpeg_plane',
+    '_jpeg_python',
     '_jpeg_scan',
     '_justify',
     '_kb_event_raw',

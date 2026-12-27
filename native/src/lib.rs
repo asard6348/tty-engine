@@ -1,5 +1,5 @@
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList};
+use pyo3::types::{PyByteArray, PyDict, PyList};
 use pyo3::exceptions::PyValueError;
 use pyo3::{PyTraverseError, PyVisit};
 
@@ -9,6 +9,7 @@ mod text;
 mod raster;
 mod hash;
 mod joint;
+mod jpeg;
 mod kernels;
 mod shape;
 mod world;
@@ -45,6 +46,12 @@ fn contact_normal(
     let a = shape_of(mine.0, mine.1);
     let b = shape_of(theirs.0, theirs.1);
     kernels::contact_normal(&a, &b, point, nx, ny, inside, slope, aspect).map_err(|_| PyValueError::new_err("unsupported aspect"))
+}
+
+#[pyfunction(name = "jpeg")]
+fn read_jpeg<'py>(py: Python<'py>, data: &[u8]) -> Option<(usize, usize, Bound<'py, PyByteArray>)> {
+    let (w, h, pixels) = py.allow_threads(|| jpeg::decode(data))?;
+    Some((w, h, PyByteArray::new_bound(py, &pixels)))
 }
 
 #[pyfunction]
@@ -361,6 +368,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(scrub_callbacks, m)?)?;
     m.add_function(wrap_pyfunction!(fit_rows, m)?)?;
     m.add_function(wrap_pyfunction!(contact_normal, m)?)?;
+    m.add_function(wrap_pyfunction!(read_jpeg, m)?)?;
     m.add_function(wrap_pyfunction!(mtv, m)?)?;
     m.add_function(wrap_pyfunction!(contact_point, m)?)?;
     Ok(())
