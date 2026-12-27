@@ -392,7 +392,7 @@ obj.discard()                 # remove it from the scene
 <details>
 <summary><b>Keyboard and mouse input</b></summary>
 
-`inp.enablecursor()` draws a cursor above every layer, for consoles without a pointer of their own, and returns it; `inp.disablecursor()` removes it. Clicks, motion and wheel steps arrive through `inp.onmouse`, `inp.mouse` and `inp.mouseheld` as usual. After the arrow keys or your code move the cursor, clicks land where it is until the real pointer moves.
+`inp.enablecursor()` draws a cursor above every layer, for consoles without a pointer of their own, and returns it; `inp.disablecursor()` removes it. Clicks, motion and wheel steps arrive through `inp.onmouse`, `inp.mouse` and `inp.mouseheld` as usual. After the arrow keys or your code move the cursor, clicks land where it is until the real pointer moves. `inp.ttyactive()` is true when the program runs on a Linux virtual console that is currently on screen.
 
 ```python
 cur = session.inp.enablecursor(shape='cross', color=(0, 255, 255), effects=('pulse',),

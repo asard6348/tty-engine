@@ -39,6 +39,17 @@ def _console():
     return int(found.group(1)) if found else None
 
 
+def ttyactive():
+    console = _console()
+    if console is None:
+        return False
+    try:
+        with open('/sys/class/tty/tty0/active') as found:
+            return found.read().strip() == 'tty%d' % console
+    except OSError:
+        return False
+
+
 class _Gpm:
     def __init__(self, path='/dev/gpmctl', console=None):
         console = _console() if console is None else console

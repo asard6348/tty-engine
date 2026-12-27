@@ -1698,6 +1698,10 @@ class inp():
                 self._mouse_held.discard(data)
             self._fire_mouse(kind, self._mouse_x, self._mouse_y, data)
 
+    def ttyactive(self):
+        from .cursor import ttyactive
+        return ttyactive()
+
     @property
     def cursor(self):
         return self._cursor
