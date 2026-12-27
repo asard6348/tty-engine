@@ -1646,6 +1646,15 @@ class physics(_change_callback, _lerpable, _keyed):
         self._nat_apply(writes, extra, touched)
         return 2 if extra[8] else 1
 
+    def _nat_clear(self):
+        sc = self.scene
+        if not sc.__dict__.get('_nat_live') or sc.physics._solidaxes or self._nslot is None or not self._nok:
+            return False
+        w = sc._nat_world
+        if sc._nat_stale or sc._nat_grow or sc._nat_dirty:
+            _nat_flush(sc, w)
+        return w.clear(self._nslot) is True
+
     def _nat_finish(self):
         sc = self.scene
         if not sc.__dict__.get('_nat_live') or sc.physics._solidaxes:
@@ -1755,7 +1764,7 @@ class physics(_change_callback, _lerpable, _keyed):
             remaining -= 1
             before = self.t.rotation
             self.t.rotation = before + da
-            hit = self.overlaps() if check else None
+            hit = self.overlaps() if check and not self._nat_clear() else None
             if not hit:
                 continue
             for obj2, intersection in list(hit.items()):

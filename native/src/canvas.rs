@@ -515,6 +515,21 @@ impl Canvas {
         self.stores.insert(world, Store { recs, order: Vec::new(), order_dirty: true });
     }
 
+    fn store_remap(&mut self, world: u32, sources: Vec<i64>) -> Option<Vec<(i64, i64, i64, i64)>> {
+        let store = self.stores.get_mut(&world)?;
+        let mut old: Vec<Option<Rec>> = std::mem::take(&mut store.recs).into_iter().map(Some).collect();
+        store.recs = sources
+            .into_iter()
+            .map(|source| {
+                usize::try_from(source).ok().and_then(|i| old.get_mut(i).and_then(Option::take)).unwrap_or(Rec {
+                    ax: 0.0, ay: 0.0, w: 0, h: 0, xo: 0, yo: 0, z: 0, handle: None, rev: -1, px: 0, py: 0, cols: -1, lines: 0,
+                })
+            })
+            .collect();
+        store.order_dirty = true;
+        Some(old.into_iter().flatten().filter(|r| r.handle.is_some()).map(|r| rect_of(r.px, r.py, r.xo, r.yo, r.w, r.h)).collect())
+    }
+
     fn store_drop(&mut self, world: u32) {
         self.stores.remove(&world);
     }

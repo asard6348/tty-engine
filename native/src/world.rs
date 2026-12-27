@@ -1595,6 +1595,16 @@ impl World {
         Ok((count, 0, None))
     }
 
+    fn clear(&mut self, slot: u32) -> Option<bool> {
+        let body = self.bodies.get(slot as usize)?;
+        if !body.live || !body.ok {
+            return None;
+        }
+        self.stamp += 1;
+        self.asked.borrow_mut().clear();
+        self.overlaps(slot, 0, 0).ok().map(|found| found.is_empty())
+    }
+
     fn finish(&mut self, slot: u32, touched: Vec<u32>) -> Option<(Vec<Write>, Extra)> {
         if slot as usize >= self.bodies.len() || !self.bodies[slot as usize].live {
             return None;

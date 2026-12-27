@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Faster lit scenes: each `affect` rule of the lights is checked once per object, and objects outside the view are no longer shaded.
+- Faster physics with the native core: jointed bodies run in it, so figures made of joints no longer fall back to Python.
+- The joint solver's link math runs in the native core, with the same results; on its own it makes no measurable speed difference.
+- Faster drawing of unlit 2D scenes while objects are created and discarded: the native copy of the scene is updated in place instead of being thrown away.
+- Faster rotating bodies with the native core: it checks for overlaps after a turn, and Python looks only when something touches.
 - `styler.model` and `styler.image` take `progressive=True` to show the result while it is built, on a thread with the native core and a few milliseconds per frame without it.
 - Much faster JPEG decoding with the native core.
 - `styler.model` also reads glTF (`.glb`, `.gltf`) with colours and textures, STL, PLY and OFF, takes a file's bytes, and has a new `up=` argument.

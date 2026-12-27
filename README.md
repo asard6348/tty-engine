@@ -264,6 +264,8 @@ An object starts out empty. `create()` looks at its keyword arguments, attaches 
 | `light` | `light=True` or `light={...}` | Turns the object into a light source. Settings: `color`, `alpha`, `radius`, `falloff`, `shadows`, `cone`, `direction`, `glow` and more. `scene.ambient` sets the base brightness. |
 | `humanoid` | `humanoid={'parts': {...}}` | Builds a posable figure from a graph of parts, with the object as its root part. Settings: `parts`, `solid`, `physics`, `style`, `joints`, `poses`, `cycles`, `axis`, `elasticity`, `spaces`. |
 
+The light setting `faces` (0 to 1, default 0) shades surfaces by the direction they face. At `1` a cell facing the light gets the full light and a cell facing away gets none. The direction comes from the shape of the sprite, so lines, text and flat objects are lit as before.
+
 Settings can be given flat, or grouped under the component's name. The two calls below are equivalent:
 
 ```python

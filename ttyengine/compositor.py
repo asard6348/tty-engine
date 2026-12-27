@@ -630,8 +630,9 @@ class Compositor:
             if live:
                 mirror = self._mirrors.get(sc)
                 if mirror is not None:
-                    if (self._store_eligible(sc, live, proj) and mirror.key == roster[0] and mirror.bg == bgcolor
-                            and before is not None and before[4:7] == env[4:7]):
+                    if (self._store_eligible(sc, live, proj) and mirror.bg == bgcolor
+                            and before is not None and before[4:7] == env[4:7]
+                            and (mirror.key == roster[0] or self._remap_store(mirror, roster, rects))):
                         mirror.tfs = tfs
                         fast = self._sync_store(sc, mirror, same, camx, camy, xoff, yoff, bgcolor, rects)
                     if fast:
@@ -1219,6 +1220,21 @@ class Compositor:
         return (_nat is not None and self.native and live and not proj
                 and all(not l.on or l._affect is None or hasattr(l._affect, 'transform') for l in sc.lights)
                 and not self.roll(sc) and not ansi.wrapped() and not sc._pinned)
+
+    def _remap_store(self, mirror, roster, rects):
+        tfs = roster[5]
+        held = {t: i for i, t in enumerate(mirror.tfs)}
+        sources = [held.get(t, -1) for t in tfs]
+        dropped = self._canvas.store_remap(mirror.wid, sources)
+        if dropped is None:
+            return False
+        for t, source in zip(tfs, sources):
+            if source < 0:
+                self.known.pop(t, None)
+        rects.extend(dropped)
+        mirror.key = roster[0]
+        mirror.tfs = tfs
+        return True
 
     def _sync_store(self, sc, mirror, same, camx, camy, xoff, yoff, bgcolor, rects):
         canvas = self._canvas
