@@ -392,6 +392,23 @@ obj.discard()                 # remove it from the scene
 <details>
 <summary><b>Keyboard and mouse input</b></summary>
 
+`inp.enablecursor()` draws a cursor above every layer, for consoles without a pointer of their own, and returns it; `inp.disablecursor()` removes it. Clicks, motion and wheel steps arrive through `inp.onmouse`, `inp.mouse` and `inp.mouseheld` as usual.
+
+```python
+cur = session.inp.enablecursor(shape='cross', color=(0, 255, 255), effects=('pulse',),
+                               size=1, sensitivity=1.5, keys={'rightclick': 'enter'})
+cur.position = (10, 5)
+cur.visible = True
+```
+
+- `shape` is `'block'`, `'arrow'`, `'cross'`, `'pointer'` or your own characters, with `\n` between rows; `anchor` is the cell of the shape that points.
+- `shape` also takes coloured text, a sprite from `styler.sprite` and what `styler.model` or `styler.image` return, loaders included. Cells with their own colours keep them, so `color`, `pulse` and `rainbow` only affect the rest, and a sprite with layers shows its front view.
+- `color`, `background`, `size`, `rate` and `effects` (`'pulse'`, `'blink'`, `'flicker'`, `'rainbow'`) set the look.
+- Arrow keys move it and space clicks. `keys=False` turns this off, `keys={...}`, `bind()` and `unbind()` change it, and `keyspeed`, `keyaccel` and `keydelay` set how a held key moves. Bound keys still reach your own handlers.
+- `inp.lockmouse()` also locks the cursor: it stays where it is, the mouse and the arrow keys no longer move it, `mousedelta()` keeps reporting mouse motion, and `inp.mouse` and clicks give the cursor's cell. `cur.locked` tells whether it is held, `hidelocked=True` hides it meanwhile, and `position` can still be set from code. `inp.unlockmouse()` releases it.
+- `source` is `'auto'`, `'terminal'`, `'gpm'`, `'evdev'` or `'keys'`. On a Linux console `'auto'` tries GPM (`/dev/gpmctl`), then evdev (needs read access to `/dev/input`); elsewhere it uses the terminal's mouse reports.
+
+
 Input lives on `session.inp`. Callbacks receive as many of their possible arguments as their signature accepts, so a callback can take none, some or all of them.
 
 ```python

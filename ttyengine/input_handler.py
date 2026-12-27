@@ -752,6 +752,8 @@ class inp():
         self._mouse_cbs   = []
         self._mouse_reports = 0
         self._lock        = None
+        self._cursor      = None
+        self._retired     = None
         self._lock_home   = None
         self._seek        = None
         self._seek_kept   = True
@@ -1361,6 +1363,11 @@ class inp():
         return None
 
     def _handle_sgr(self, btn, x, y, action):
+        if self._cursor is not None:
+            found = self._cursor._report(x, y)
+            if found is None:
+                return
+            x, y = found
         self._mouse_x, self._mouse_y = x, y
         self._mouse_seen = True
         self._mouse_reports += 1
@@ -1382,6 +1389,11 @@ class inp():
             self._fire_mouse('release', x, y, button)
 
     def _handle_x10(self, b, x, y):
+        if self._cursor is not None:
+            found = self._cursor._report(x, y)
+            if found is None:
+                return
+            x, y = found
         self._mouse_x, self._mouse_y = x, y
         self._mouse_seen = True
         self._mouse_reports += 1
@@ -1401,6 +1413,8 @@ class inp():
             self._fire_mouse('click', x, y, btn)
 
     def _fire_mouse(self, event, x, y, data):
+        if self._cursor is not None and self._lock:
+            x, y = self._cursor.position
         for handle in list(self._mouse_cbs):
             etype, cb, once, nargs = handle
             if etype in (event, 'any'):
@@ -1459,6 +1473,8 @@ class inp():
                 down = event.event_type == 'down'
                 if down and typing:
                     continue
+                if self._cursor is not None:
+                    self._cursor._key(event.name, down)
                 self._fire_key(event.name, 'press' if down else 'release')
                 table = self._press_cbs if down else self._release_cbs
                 for entry in list(table.get(event.name, ())):
@@ -1468,6 +1484,8 @@ class inp():
             self._fire_delayed_releases(now)
         else:
             self._delayed_rel.clear()
+        if self._cursor is not None:
+            self._cursor._update(now)
 
     def _dispatch(self, table, entry, event, down):
         cb, accepts, token, _delay = entry
@@ -1631,6 +1649,8 @@ class inp():
     #MOUSE API
     @property
     def mouse(self): # actual mouse position
+        if self._cursor is not None and self._lock:
+            return self._cursor.position
         return (self._mouse_x, self._mouse_y)
 
     def lockmouse(self, backend=None):
@@ -1649,6 +1669,8 @@ class inp():
             return
         lock.close()
         self._mouse_last = None
+        if self._cursor is not None:
+            self._cursor._sync()
         if self._seek and self._seek.phase:
             self._seek_kept = self._motion_kept
         elif self._term and not self._motion_kept:
@@ -1664,7 +1686,7 @@ class inp():
             self._lock.suspend()
         else:
             self._lock.resume()
-        x, y, events = self._lock.poll(self.mouse, self._mouse_reports)
+        x, y, events = self._lock.poll((self._mouse_x, self._mouse_y), self._mouse_reports)
         self._moved = [self._moved[0] + x, self._moved[1] + y]
         for kind, data in events:
             if kind == 'wheel':
@@ -1676,8 +1698,29 @@ class inp():
                 self._mouse_held.discard(data)
             self._fire_mouse(kind, self._mouse_x, self._mouse_y, data)
 
+    @property
+    def cursor(self):
+        return self._cursor
+
+    def enablecursor(self, **options):
+        from .cursor import Cursor
+        self.disablecursor()
+        self._cursor = Cursor(self, **options)
+        return self._cursor
+
+    def disablecursor(self):
+        if self._cursor is not None:
+            self._cursor._letgo()
+            self._cursor.visible = False
+            self._cursor.close()
+            self._retired, self._cursor = self._cursor, None
+
     def setmouse(self, x, y):
         x, y = int(x), int(y)
+        if self._cursor is not None:
+            self._cursor.moveto(x, y)
+            self._cursor._sync()
+            return True
         if self._lock and getattr(self._lock.driver, 'origin', None) is not None:
             home = self._lock_home
             if home is None or not self._lock.move((x - home[0], y - home[1])):
@@ -1768,6 +1811,7 @@ class inp():
         if self._cleaned:
             return
         self._cleaned = True
+        self.disablecursor()
         self.unlockmouse()
         if self._seek:
             self._seek.device.close()

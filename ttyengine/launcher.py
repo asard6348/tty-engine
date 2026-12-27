@@ -771,6 +771,16 @@ class Session():
         finally:
             world.substep = False
 
+    def _overlay(self, frame):
+        inp = self.inp
+        if inp._cursor is not None:
+            if inp._retired is not None:
+                frame, inp._retired = inp._retired._paint(self._compositor, frame), None
+            return inp._cursor._paint(self._compositor, frame)
+        if inp._retired is not None:
+            frame, inp._retired = inp._retired._paint(self._compositor, frame), None
+        return frame
+
     def _main(self, **kwargs):
         if(not self.running):
             self.running = True
@@ -889,6 +899,8 @@ class Session():
                             self.bgcolor if self.outerbg else None,
                             self.autobg,
                         )
+                        if self.inp:
+                            frame = self._overlay(frame)
                         if frame:
                             if not (hc and fs): frame = ansi.wrap(ansi.SAVE_CURSOR) + frame + ansi.wrap(ansi.RESTORE_CURSOR)
                             if self.vsync and self._vsync_available(): frame = ansi.wrap(ansi.SYNC_BEGIN) + frame + ansi.wrap(ansi.SYNC_END)

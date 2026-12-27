@@ -2,6 +2,7 @@
 
 ## 0.3.0b
 
+- New optional on-screen mouse cursor: `inp.enablecursor()`, drawn above every layer, moved by the terminal's mouse reports, GPM, evdev or bound keys. Its shape can be characters, coloured text or a sprite. `inp.lockmouse()` also holds it in place.
 - Faster lit scenes: each `affect` rule of the lights is checked once per object, and objects outside the view are no longer shaded.
 - Faster physics with the native core: jointed bodies run in it, so figures made of joints no longer fall back to Python.
 - The joint solver's link math runs in the native core, with the same results; on its own it makes no measurable speed difference.
