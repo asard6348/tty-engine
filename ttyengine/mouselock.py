@@ -364,7 +364,10 @@ class _Pointer:
 
 class Seek:
     PROBE = (6000, 9000)
-    SETTLE, TIMEOUT, CREATED, TRIES = 0.08, 0.4, 0.5, 5
+    SIGNS = ((1, 1), (-1, -1), (-1, 1), (1, -1))
+    SPOTS = tuple(sorted(((x, y) for x in (1, 3, 5, 7, 9) for y in (1, 3, 5, 7, 9)),
+                         key=lambda spot: abs(spot[0] - 5) + abs(spot[1] - 5)))
+    SETTLE, TIMEOUT, SWEEP, CREATED, TRIES = 0.08, 0.4, 0.2, 0.5, 5
 
     def __init__(self, device):
         self.device = device
@@ -372,16 +375,29 @@ class Seek:
         self.origin = self.size = self.target = self.phase = None
 
     def start(self, target):
-        self.target, self.phase, self.tries = target, 'begin', 0
+        self.target, self.phase, self.tries, self.searched = target, 'begin', 0, False
 
     def move(self, point, now, reports):
         self.at = tuple([min(max(int(v), 0), RANGE - 1) for v in point])
         self.device.move(*self.at)
         self.moved, self.seen = now, reports
 
-    def aim(self, now, reports):
-        self.phase = 'aim'
-        self.move([self.origin[i] + (self.target[i] + 0.5) * self.size[i] for i in (0, 1)], now, reports)
+    def search(self, now, reports):
+        self.origin, self.searched, self.tries = None, True, 0
+        self.spots = [tuple([RANGE * v // 10 for v in spot]) for spot in self.SPOTS]
+        self.device.move(0, 0)
+        self.phase = 'first'
+        self.move(self.spots.pop(0), now, reports)
+
+    def probe(self, now, reports):
+        sign = self.signs.pop(0)
+        self.offset = [self.PROBE[i] * sign[i] for i in (0, 1)]
+        self.move([self.base[i] + self.offset[i] for i in (0, 1)], now, reports)
+
+    def aim(self, now, reports, beside=0):
+        self.phase = 'beside' if beside else 'aim'
+        cell = (self.target[0] + beside, self.target[1])
+        self.move([self.origin[i] + (cell[i] + 0.5) * self.size[i] for i in (0, 1)], now, reports)
 
     def learn(self, position):
         self.origin = [self.at[i] - (position[i] + 0.5) * self.size[i] for i in (0, 1)]
@@ -391,33 +407,45 @@ class Seek:
         return found
 
     def step(self, position, reports, now):
-        middle = (RANGE // 2, RANGE // 2)
         if self.phase == 'begin':
             if now < self.ready:
                 return None
             if self.origin is None:
-                self.device.move(0, 0)
-                self.phase = 'first'
-                self.move(middle, now, reports)
+                self.search(now, reports)
             else:
-                self.aim(now, reports)
+                self.aim(now, reports, 1 if self.target[0] == 0 else -1)
             return None
         waited = now - self.moved
         if waited < self.SETTLE:
             return None
+        if self.phase == 'beside':
+            self.aim(now, self.seen)
+            return None
         if reports == self.seen:
-            if waited < self.TIMEOUT:
+            if waited < (self.SWEEP if self.phase == 'first' else self.TIMEOUT):
                 return None
-            return self.finish(self.phase == 'aim')
-        if self.phase == 'first':
-            self.first = position
-            self.phase = 'second'
-            self.move([middle[i] + self.PROBE[i] for i in (0, 1)], now, reports)
-        elif self.phase == 'second':
-            cells = [position[i] - self.first[i] for i in (0, 1)]
-            if cells[0] <= 0 or cells[1] <= 0:
+            if self.phase == 'first' and self.spots:
+                self.move(self.spots.pop(0), now, reports)
+            elif self.phase == 'second' and self.signs:
+                self.probe(now, reports)
+            elif self.phase == 'aim' and not self.searched:
+                self.search(now, reports)
+            else:
                 return self.finish(False)
-            self.size = [self.PROBE[i] / cells[i] for i in (0, 1)]
+            return None
+        if self.phase == 'first':
+            self.first, self.base = position, self.at
+            self.phase, self.signs = 'second', list(self.SIGNS)
+            self.probe(now, reports)
+        elif self.phase == 'second':
+            size = [self.offset[i] / (position[i] - self.first[i]) if position[i] != self.first[i] else 0
+                    for i in (0, 1)]
+            if min(size) <= 0:
+                if not self.signs:
+                    return self.finish(False)
+                self.probe(now, reports)
+                return None
+            self.size = size
             self.learn(position)
             self.aim(now, reports)
         else:

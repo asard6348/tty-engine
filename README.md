@@ -451,7 +451,7 @@ Mouse state is also available directly: `inp.mouse` is the current position, `in
 
 `inp.setmouse(x, y)` moves the pointer to the cell `(x, y)`, the coordinates `inp.mouse` uses, and returns whether it could. With `win32`, `macos` and `x11` it moves at once; while the mouse is locked, it sets where the pointer is left on unlock. The pointer is moved relative to its last reported cell, so it needs a mouse report first and motion reporting to stay accurate, and it can be off where the terminal does not report its cell size in pixels (always on Windows).
 
-On Wayland it uses a virtual pointer through `/dev/uinput`, also while locked. Wayland does not tell where the terminal window is, so the pointer is moved while `update()` runs and corrected from the cells the terminal reports: `True` means the move has started. The first call takes about a second and needs the terminal to cover the middle of the screen. It needs write access to `/dev/uinput`:
+On Wayland it uses a virtual pointer through `/dev/uinput`, also while locked. Wayland does not tell where the terminal window is, so the pointer is moved while `update()` runs and corrected from the cells the terminal reports: `True` means the move has started. The first call takes about a second. If the window is not where it was last found, the pointer sweeps the screen to find it again, which can take a few seconds. It needs write access to `/dev/uinput`:
 
 ```sh
 sudo modprobe uinput

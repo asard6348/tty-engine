@@ -66,6 +66,29 @@ class MouseLockTest(unittest.TestCase):
             self.assertTrue(found)
             self.assertEqual(state['cell'], target)
 
+    def test_seek_finds_the_window_again_after_it_moved(self):
+        state = {'cell': None, 'reports': 0, 'window': (20000, 20000), 'pointer': None}
+
+        def move(x, y):
+            state['pointer'] = x, y
+            left, top = state['window']
+            cell = ((x - left) // 200, (y - top) // 600)
+            if 0 <= cell[0] < 100 and 0 <= cell[1] < 30 and cell != state['cell']:
+                state['cell'], state['reports'] = cell, state['reports'] + 1
+
+        seek = mouselock.Seek(type('Device', (), {'move': staticmethod(move)}))
+        for window in ((20000, 20000), (20000, 20000), (43000, 2000), (1000, 45000), (21000, 21000)):
+            state['window'] = window
+            seek.start((50, 15))
+            found = None
+            for tick in range(1, 200):
+                found = seek.step(state['cell'], state['reports'], seek.ready + tick * 0.5)
+                if found is not None:
+                    break
+            self.assertTrue(found)
+            x, y = state['pointer']
+            self.assertEqual(((x - window[0]) // 200, (y - window[1]) // 600), (50, 15))
+
     def test_unknown_backend(self):
         with self.assertRaises(ValueError):
             self.inp.lockmouse('nothing')
