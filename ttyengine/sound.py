@@ -530,8 +530,8 @@ def _pack(left, right):
 
 class Sound:
     def __init__(self, left, right=None, rate=_RATE):
-        self.left = left
-        self.right = left if right is None else right
+        self._left = left
+        self._right = left if right is None else right
         self.rate = rate
         self._cache = {}
         self.done = True
@@ -540,12 +540,28 @@ class Sound:
         self._thread = None
 
     @property
+    def left(self):
+        return self.wait()._left
+
+    @left.setter
+    def left(self, data):
+        self._left = data
+
+    @property
+    def right(self):
+        return self.wait()._right
+
+    @right.setter
+    def right(self, data):
+        self._right = data
+
+    @property
     def frames(self):
-        return len(self.left)
+        return len(self._left)
 
     @property
     def duration(self):
-        frames = self._total if not self.done and self._total is not None else len(self.left)
+        frames = self._total if not self.done and self._total is not None else len(self._left)
         return frames / float(self.rate)
 
     def wait(self):
@@ -564,9 +580,9 @@ class Sound:
         made = cls(array('h', left), None if right is left else array('h', right), rate)
         if total is not None and total <= _PART:
             for left, right in parts:
-                if made.right is not made.left:
-                    made.right.extend(right)
-                made.left.extend(left)
+                if made._right is not made._left:
+                    made._right.extend(right)
+                made._left.extend(left)
             return made
         made.done = False
         made._total = total
@@ -577,9 +593,9 @@ class Sound:
     def _grow(self, parts):
         try:
             for left, right in parts:
-                if self.right is not self.left:
-                    self.right.extend(right)
-                self.left.extend(left)
+                if self._right is not self._left:
+                    self._right.extend(right)
+                self._left.extend(left)
         except BaseException as error:
             self.error = error
         finally:
@@ -1573,17 +1589,17 @@ class Mixer:
                     take = min(limit - start, frames - n)
                     end = start + take
                     if gl:
-                        if _LANES and 0 < gl < _GAIN_LIMIT and type(snd.left) is array and snd.left.typecode == 'h':
-                            lane_left += _lift(snd.left, start, end, n, frames, gl)
+                        if _LANES and 0 < gl < _GAIN_LIMIT and type(snd._left) is array and snd._left.typecode == 'h':
+                            lane_left += _lift(snd._left, start, end, n, frames, gl)
                             bias_left += 128 * gl
                         else:
-                            left[n:n + take] = [m + ((s * gl) >> 8) for m, s in zip(left[n:n + take], snd.left[start:end])]
+                            left[n:n + take] = [m + ((s * gl) >> 8) for m, s in zip(left[n:n + take], snd._left[start:end])]
                     if gr:
-                        if _LANES and 0 < gr < _GAIN_LIMIT and type(snd.right) is array and snd.right.typecode == 'h':
-                            lane_right += _lift(snd.right, start, end, n, frames, gr)
+                        if _LANES and 0 < gr < _GAIN_LIMIT and type(snd._right) is array and snd._right.typecode == 'h':
+                            lane_right += _lift(snd._right, start, end, n, frames, gr)
                             bias_right += 128 * gr
                         else:
-                            right[n:n + take] = [m + ((s * gr) >> 8) for m, s in zip(right[n:n + take], snd.right[start:end])]
+                            right[n:n + take] = [m + ((s * gr) >> 8) for m, s in zip(right[n:n + take], snd._right[start:end])]
                     v._pos = end
                     n += take
                 else:
@@ -1599,11 +1615,11 @@ class Mixer:
                         last = total - 1
                         jj = [i + 1 if i < last else last for i in ii]
                         if gl:
-                            src = snd.left
+                            src = snd._left
                             left[n:n + take] = [m + (int(src[i] + (src[j] - src[i]) * f) * gl >> 8)
                                                 for m, i, j, f in zip(left[n:n + take], ii, jj, fr)]
                         if gr:
-                            src = snd.right
+                            src = snd._right
                             right[n:n + take] = [m + (int(src[i] + (src[j] - src[i]) * f) * gr >> 8)
                                                  for m, i, j, f in zip(right[n:n + take], ii, jj, fr)]
                     v._pos = pos + take * speed

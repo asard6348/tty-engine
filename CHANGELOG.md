@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Reading `left` or `right` of a sound that is still loading now waits for all of it instead of returning only the first part.
+
 ## 0.3.0c
 
 - New controller support: `inp.gamepad()` and `inp.gamepads` give buttons, sticks, triggers, press and release callbacks, and rumble, on Linux (evdev) and Windows (XInput).
