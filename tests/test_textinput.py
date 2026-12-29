@@ -55,11 +55,12 @@ class TextInputTest(unittest.TestCase):
     def test_typing_does_not_trigger_key_bindings(self):
         fired = []
         self.inp.onpress('q', lambda: fired.append('q'))
+        self.inp.onpress('w', lambda: fired.append('w'))
         self.feed('q')
         self.assertEqual((fired, self.inp.held('q')), ([], False))
         self.text.active = False
-        self.feed('q')
-        self.assertEqual((fired, self.text.value), (['q'], 'q'))
+        self.feed('w')
+        self.assertEqual((fired, self.text.value), (['w'], 'q'))
 
     def test_the_cursor_is_drawn_and_placed_by_clicks(self):
         self.text.value = 'ab cd'
