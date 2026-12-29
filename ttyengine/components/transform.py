@@ -25,6 +25,8 @@ if os.environ.get('TTYENGINE_PURE'):
 _SHIFT = 1.5
 _SOURCES = {}
 _SOURCE_LIMIT = 2048
+_SOURCE_BUDGET = 1000000
+_source_cost = [0]
 _ROTATIONS = {}
 _rotation_lock = threading.Lock()
 _MEMO_FIELDS = ('_plain_layout', '_text', '_rotmap', '_rotsize', '_rotorigin', 'vtext', '_ptext', '_pvx', '_pvy', '_pkey')
@@ -1186,9 +1188,14 @@ class transform(_change_callback, _lerpable, _keyed):
                 found = _nat.RotateSource(cells, [(style, bool(style) and self._has_background(style)) for style in styles], ansi.RESET)
             except (TypeError, ValueError, OverflowError):
                 found = None
-            if len(_SOURCES) >= _SOURCE_LIMIT:
+            cost = len(text) + 64
+            if not _SOURCES:
+                _source_cost[0] = 0
+            if len(_SOURCES) >= _SOURCE_LIMIT or _source_cost[0] + cost > _SOURCE_BUDGET:
                 _SOURCES.clear()
+                _source_cost[0] = 0
             _SOURCES[key] = found
+            _source_cost[0] += cost
         return found
 
     def _rotate_native(self, angle_degrees):
