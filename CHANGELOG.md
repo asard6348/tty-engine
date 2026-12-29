@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.2
+
+- Fixed: with the native core, memory could keep growing while a scene ran, for example while the terminal was being resized.
+- Prebuilt Android wheels with the native core, for Python 3.13 on `arm64_v8a` and `x86_64`.
+- Reorganized README with a table of contents.
+
 ## 0.3.1
 
 - Reading `left` or `right` of a sound that is still loading now waits for all of it instead of returning only the first part.
