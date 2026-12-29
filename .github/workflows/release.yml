@@ -122,6 +122,38 @@ jobs:
           path: wheelhouse/*.whl
           if-no-files-found: error
 
+  wheels-android:
+    needs: tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - run: python -m pip install "cibuildwheel>=3.4,<4"
+      - run: python -m cibuildwheel --output-dir wheelhouse
+        env:
+          CIBW_PLATFORM: android
+          CIBW_BUILD: "cp313-android_*"
+          CIBW_ARCHS_ANDROID: "arm64_v8a x86_64"
+          CIBW_TEST_SKIP: "*"
+
+      - name: Check that the wheels contain the native core
+        run: |
+          for wheel in wheelhouse/*.whl; do
+            python -c 'import sys, zipfile; sys.exit(not any(n.startswith("ttyengine/_native") and n.endswith(".so") for n in zipfile.ZipFile(sys.argv[1]).namelist()))' "$wheel" || { echo "::error::native core missing from $wheel"; exit 1; }
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wheels-android
+          path: wheelhouse/*.whl
+          if-no-files-found: error
+
   test-wheels:
     needs: wheels
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
@@ -172,7 +204,7 @@ jobs:
         run: python -m unittest discover -s "$GITHUB_WORKSPACE/tests" -v
 
   build:
-    needs: [sdist, test-wheels, wheels-macos]
+    needs: [sdist, test-wheels, wheels-macos, wheels-android]
     if: ${{ !cancelled() && needs.sdist.result == 'success' && needs.test-wheels.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
